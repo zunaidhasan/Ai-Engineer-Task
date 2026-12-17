@@ -1,0 +1,43 @@
+flowchart LR
+    subgraph Client["Frontend (Next.js, port 3000)"]
+        UI["Dashboard · Upload · Documents<br/>Invoices · Validation · Verification<br/>Manual Review · Search · Jobs"]
+    end
+    subgraph API["Backend API (FastAPI, port 8000)"]
+        ING["File ingestion<br/>MIME/magic/size validation<br/>safe storage"]
+        PIPE["Processing pipeline<br/>run_document_job()"]
+    end
+    subgraph Proc["Document processors"]
+        PDF["PDF (PyMuPDF)<br/>digital + scanned detection"]
+        IMG["Image (Pillow/OpenCV)<br/>preprocess + deskew"]
+        OCR["OCR<br/>Tesseract / RapidOCR"]
+        XLS["Excel (openpyxl/calamine)<br/>multi-sheet"]
+        CSV["CSV<br/>delimiter/encoding sniffing"]
+    end
+    subgraph AI["AI extraction"]
+        LLM["LLM provider abstraction<br/>openai_compatible | rule_based<br/>Pydantic-validated JSON, retries"]
+        EMB["Embedding provider<br/>hashing (offline) | API"]
+    end
+    subgraph Val["Validation layer (deterministic, Decimal)"]
+        VAL["Required fields · arithmetic<br/>duplicates · manual-review flags"]
+        XV["Cross-verification<br/>PDF↔PDF, PDF↔Excel/CSV<br/>field-level diffs, ambiguous flagged"]
+    end
+    subgraph Infra["Infrastructure"]
+        REDIS["Redis + Celery worker<br/>(inline mode locally)"]
+        PG[("PostgreSQL + pgvector<br/>(SQLite locally)")]
+        CHUNK["Document chunks + embeddings<br/>keyword + semantic search"]
+    end
+
+    UI -->|REST /api/v1| ING
+    ING --> PIPE
+    PIPE --> PDF & IMG & XLS & CSV
+    PDF --> OCR
+    IMG --> OCR
+    PIPE --> LLM
+    PIPE --> EMB
+    LLM --> VAL
+    VAL --> XV
+    PIPE -->|dispatch (celery or inline BackgroundTasks)| REDIS
+    REDIS -.->|same run_document_job| PIPE
+    PIPE --> PG
+    PIPE --> CHUNK --> PG
+    PG -->|search results| UI

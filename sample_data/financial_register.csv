@@ -1,0 +1,2 @@
+Invoice Number;Invoice Date;Supplier;Customer;Subtotal;Tax;Total;Currency
+INV-2025-002;2025-02-01;Beta Trading GmbH;Initech LLC;750.0;142.5;892.5;EUR

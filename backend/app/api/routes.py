@@ -1,0 +1,480 @@
+import hashlib
+from datetime import datetime, timezone
+from decimal import Decimal
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
+from fastapi.responses import JSONResponse
+from sqlalchemy import func, or_
+from sqlalchemy.orm import Session
+
+from ..core.config import get_settings
+from ..core.database import get_db
+from ..core.security import safe_filename, stored_path, validate_upload
+from ..extraction.provider import parse_money
+from ..models.models import (CrossVerification, Document, DocumentChunk, Invoice, InvoiceLineItem,
+                             ManualCorrection, ProcessingHistory, ProcessingJob, ValidationError,
+                             DocStatus, JobStatus, JobType)
+from ..schemas.schemas import (CorrectionIn, SemanticSearchIn, ValidationRunIn, VerificationRunIn,
+                               ExtractedInvoice, LineItemIn)
+from ..search.service import keyword_search, semantic_search
+from ..validation.engine import validate_invoice
+from ..cross_verification.service import compare_pair, find_and_verify
+from ..workers.tasks import dispatch
+
+router = APIRouter(prefix="/api/v1")
+settings = get_settings()
+
+
+def _doc_out(d: Document) -> dict:
+    return {"id": d.id, "original_filename": d.original_filename, "file_type": d.file_type,
+            "file_extension": d.file_extension, "mime_type": d.mime_type, "file_size": d.file_size,
+            "sha256": d.sha256, "status": d.status.value if d.status else None,
+            "page_count": d.page_count, "sheet_count": d.sheet_count,
+            "document_class": d.document_class, "warnings": d.warnings or [],
+            "error_message": d.error_message, "created_at": d.created_at.isoformat() if d.created_at else None,
+            "updated_at": d.updated_at.isoformat() if d.updated_at else None,
+            "invoice_count": len(d.invoices)}
+
+
+def _inv_out(i: Invoice) -> dict:
+    return {"id": i.id, "document_id": i.document_id, "invoice_number": i.invoice_number,
+            "invoice_date": i.invoice_date, "supplier_name": i.supplier_name,
+            "customer_name": i.customer_name,
+            "subtotal": str(i.subtotal) if i.subtotal is not None else None,
+            "tax": str(i.tax) if i.tax is not None else None,
+            "total": str(i.total) if i.total is not None else None,
+            "currency": i.currency, "confidence": i.confidence or {},
+            "source_references": i.source_references or {}, "raw_values": i.raw_values or {},
+            "missing_fields": i.missing_fields or [], "requires_manual_review": i.requires_manual_review,
+            "validation_status": i.validation_status, "duplicate_status": i.duplicate_status,
+            "cross_verification_status": i.cross_verification_status,
+            "extraction_provider": i.extraction_provider,
+            "line_items": [{"id": li.id, "description": li.description,
+                            "quantity": str(li.quantity) if li.quantity is not None else None,
+                            "unit_price": str(li.unit_price) if li.unit_price is not None else None,
+                            "tax": str(li.tax) if li.tax is not None else None,
+                            "amount": str(li.amount) if li.amount is not None else None,
+                            "source_reference": li.source_reference or {}} for li in i.line_items],
+            "created_at": i.created_at.isoformat() if i.created_at else None}
+
+
+def _paginate(query, page: int, page_size: int):
+    total = query.count()
+    items = query.offset((page - 1) * page_size).limit(page_size).all()
+    return items, total
+
+
+async def _ingest(db: Session, background_tasks: BackgroundTasks, file: UploadFile) -> dict:
+    data = await file.read()
+    fname = safe_filename(file.filename or "unnamed")
+    errors = validate_upload(fname, file.content_type, data, settings.max_upload_bytes)
+    if errors:
+        return {"filename": fname, "accepted": False, "errors": errors}
+    stored = stored_path(settings.storage_path, fname)
+    stored.write_bytes(data)
+    doc = Document(original_filename=fname, stored_filename=stored.name,
+                   file_extension=stored.suffix.lower(), mime_type=file.content_type,
+                   file_size=len(data), sha256=hashlib.sha256(data).hexdigest(),
+                   status=DocStatus.queued)
+    db.add(doc)
+    db.flush()
+    job = ProcessingJob(document_id=doc.id, job_type=JobType.document_processing, status=JobStatus.queued)
+    db.add(job)
+    db.commit()
+    transport = dispatch(job.id, doc.id, str(stored), background_tasks)
+    return {"filename": fname, "accepted": True, "document_id": doc.id, "job_id": job.id,
+            "status": "queued", "transport": transport}
+
+
+@router.get("/health")
+def health(db: Session = Depends(get_db)):
+    db_ok = True
+    try:
+        db.execute(func.count(Document.id))
+    except Exception:
+        db_ok = False
+    return {"status": "ok", "database": "ok" if db_ok else "error",
+            "worker_mode": settings.worker_mode, "llm_provider": settings.llm_provider,
+            "embedding_provider": settings.embedding_provider, "version": "1.0.0"}
+
+
+@router.post("/documents/upload", status_code=202)
+async def upload_one(background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                     file: UploadFile = File(...)):
+    r = await _ingest(db, background_tasks, file)
+    if not r["accepted"]:
+        raise HTTPException(422, detail={"errors": r["errors"]})
+    return r
+
+
+@router.post("/documents/upload/batch", status_code=202)
+async def upload_batch(background_tasks: BackgroundTasks, db: Session = Depends(get_db),
+                       files: list[UploadFile] = File(...)):
+    results = []
+    for f in files:  # per-file isolation: one bad file never blocks the batch
+        try:
+            results.append(await _ingest(db, background_tasks, f))
+        except Exception as e:
+            results.append({"filename": safe_filename(f.filename or "unnamed"), "accepted": False,
+                            "errors": [str(e)]})
+    accepted = sum(1 for r in results if r["accepted"])
+    return {"results": results, "accepted": accepted, "rejected": len(results) - accepted,
+            "partial_success": 0 < accepted < len(results)}
+
+
+@router.get("/documents")
+def list_documents(db: Session = Depends(get_db), page: int = Query(1, ge=1),
+                   page_size: int = Query(20, ge=1, le=200), status: str | None = None,
+                   file_type: str | None = None, q: str | None = None):
+    query = db.query(Document)
+    if status:
+        query = query.filter(Document.status == status)
+    if file_type:
+        query = query.filter(Document.file_type == file_type)
+    if q:
+        query = query.filter(or_(Document.original_filename.ilike(f"%{q}%"),
+                                 Document.extracted_text.ilike(f"%{q}%")))
+    query = query.order_by(Document.created_at.desc())
+    items, total = _paginate(query, page, page_size)
+    return {"items": [_doc_out(d) for d in items], "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/documents/{document_id}")
+def get_document(document_id: str, db: Session = Depends(get_db)):
+    d = db.get(Document, document_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    out = _doc_out(d)
+    out["extracted_text"] = d.extracted_text
+    out["pages"] = [{"id": p.id, "kind": p.kind, "page_number": p.page_number, "sheet_name": p.sheet_name,
+                     "text": p.text, "extraction_method": p.extraction_method, "rows": p.rows} for p in d.pages]
+    return out
+
+
+@router.get("/documents/{document_id}/status")
+def doc_status(document_id: str, db: Session = Depends(get_db)):
+    d = db.get(Document, document_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    jobs = [{"id": j.id, "status": j.status.value, "attempt": j.attempt,
+             "duration_seconds": j.duration_seconds, "error_message": j.error_message} for j in d.jobs]
+    return {"document_id": d.id, "status": d.status.value, "jobs": jobs}
+
+
+@router.get("/documents/{document_id}/results")
+def doc_results(document_id: str, db: Session = Depends(get_db)):
+    d = db.get(Document, document_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    return {"document": _doc_out(d), "extracted_text": d.extracted_text,
+            "invoices": [_inv_out(i) for i in d.invoices],
+            "pages": [{"page_number": p.page_number, "sheet_name": p.sheet_name, "kind": p.kind,
+                       "extraction_method": p.extraction_method, "text": (p.text or "")[:5000]} for p in d.pages]}
+
+
+@router.delete("/documents/{document_id}")
+def delete_document(document_id: str, db: Session = Depends(get_db)):
+    d = db.get(Document, document_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    if d.stored_filename:
+        p = settings.storage_path / d.stored_filename
+        try:
+            if p.exists():
+                p.unlink()
+        except Exception:
+            pass
+    db.delete(d)
+    db.commit()
+    return {"deleted": True, "document_id": document_id}
+
+
+@router.get("/invoices")
+def list_invoices(db: Session = Depends(get_db), page: int = Query(1, ge=1),
+                  page_size: int = Query(20, ge=1, le=200), supplier: str | None = None,
+                  validation_status: str | None = None, manual_review: bool | None = None,
+                  date_from: str | None = None, date_to: str | None = None):
+    query = db.query(Invoice)
+    if supplier:
+        query = query.filter(Invoice.supplier_name.ilike(f"%{supplier}%"))
+    if validation_status:
+        query = query.filter(Invoice.validation_status == validation_status)
+    if manual_review is not None:
+        query = query.filter(Invoice.requires_manual_review == manual_review)
+    if date_from:
+        query = query.filter(Invoice.invoice_date >= date_from)
+    if date_to:
+        query = query.filter(Invoice.invoice_date <= date_to)
+    query = query.order_by(Invoice.created_at.desc())
+    items, total = _paginate(query, page, page_size)
+    return {"items": [_inv_out(i) for i in items], "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/invoices/{invoice_id}")
+def get_invoice(invoice_id: str, db: Session = Depends(get_db)):
+    i = db.get(Invoice, invoice_id)
+    if not i:
+        raise HTTPException(404, "Invoice not found")
+    out = _inv_out(i)
+    out["corrections"] = [{"id": c.id, "field": c.field, "original_value": c.original_value,
+                           "corrected_value": c.corrected_value, "corrected_by": c.corrected_by,
+                           "note": c.note, "created_at": c.created_at.isoformat() if c.created_at else None}
+                          for c in i.corrections]
+    return out
+
+
+@router.patch("/invoices/{invoice_id}")
+def correct_invoice(invoice_id: str, body: CorrectionIn, db: Session = Depends(get_db)):
+    inv = db.get(Invoice, invoice_id)
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    allowed = {"invoice_number", "invoice_date", "supplier_name", "customer_name",
+               "subtotal", "tax", "total", "currency"}
+    for field, value in (body.fields or {}).items():
+        if field not in allowed:
+            continue
+        original = getattr(inv, field)
+        new_val = parse_money(value) if field in ("subtotal", "tax", "total") else value
+        db.add(ManualCorrection(invoice_id=inv.id, field=field,
+                                original_value=str(original) if original is not None else None,
+                                corrected_value=str(new_val) if new_val is not None else None,
+                                corrected_by=body.corrected_by, note=body.note))
+        setattr(inv, field, new_val)
+    if body.line_items is not None:
+        for li in body.line_items:
+            # match by description when id unknown: update first matching / create new
+            target = None
+            for existing in inv.line_items:
+                if existing.description == li.description:
+                    target = existing
+                    break
+            if target:
+                db.add(ManualCorrection(invoice_id=inv.id, field=f"line_item:{li.description}",
+                                        line_item_id=target.id,
+                                        original_value={"quantity": str(target.quantity), "unit_price": str(target.unit_price),
+                                                        "amount": str(target.amount)},
+                                        corrected_value={"quantity": str(li.quantity), "unit_price": str(li.unit_price),
+                                                         "amount": str(li.amount)},
+                                        corrected_by=body.corrected_by, note=body.note))
+                target.quantity, target.unit_price = li.quantity, li.unit_price
+                target.tax, target.amount = li.tax, li.amount
+            else:
+                db.add(InvoiceLineItem(invoice_id=inv.id, description=li.description, quantity=li.quantity,
+                                       unit_price=li.unit_price, tax=li.tax, amount=li.amount))
+    inv.updated_at = datetime.now(timezone.utc)
+    # rerun deterministic validation on corrected values
+    db.query(ValidationError).filter(ValidationError.invoice_id == inv.id).delete()
+    ext = ExtractedInvoice(invoice_number=inv.invoice_number, invoice_date=inv.invoice_date,
+                           supplier_name=inv.supplier_name, customer_name=inv.customer_name,
+                           subtotal=inv.subtotal, tax=inv.tax, total=inv.total, currency=inv.currency,
+                           line_items=[LineItemIn(description=l.description, quantity=l.quantity,
+                                                  unit_price=l.unit_price, tax=l.tax, amount=l.amount)
+                                       for l in inv.line_items])
+    errors = validate_invoice(ext, Decimal(settings.money_tolerance))
+    for e in errors:
+        db.add(ValidationError(invoice_id=inv.id, document_id=inv.document_id, **e))
+    inv.validation_status = "invalid" if any(e["severity"] == "error" for e in errors) else ("warning" if errors else "valid")
+    inv.missing_fields = [f for f in ("invoice_number", "invoice_date", "supplier_name", "subtotal",
+                                      "tax", "total", "currency") if getattr(inv, f) is None]
+    inv.requires_manual_review = bool(inv.missing_fields or errors)
+    db.commit()
+    db.refresh(inv)
+    return _inv_out(inv)
+
+
+@router.get("/invoices/{invoice_id}/validation")
+def invoice_validation(invoice_id: str, db: Session = Depends(get_db)):
+    inv = db.get(Invoice, invoice_id)
+    if not inv:
+        raise HTTPException(404, "Invoice not found")
+    return {"invoice_id": inv.id, "validation_status": inv.validation_status,
+            "duplicate_status": inv.duplicate_status, "requires_manual_review": inv.requires_manual_review,
+            "errors": [{"rule": e.rule, "field": e.field, "severity": e.severity, "message": e.message,
+                        "expected": e.expected, "actual": e.actual} for e in inv.validation_errors]}
+
+
+@router.post("/validation/run")
+def run_validation(body: ValidationRunIn, db: Session = Depends(get_db)):
+    query = db.query(Invoice)
+    if body.invoice_id:
+        query = query.filter(Invoice.id == body.invoice_id)
+    if body.document_id:
+        query = query.filter(Invoice.document_id == body.document_id)
+    count = 0
+    for inv in query.all():
+        db.query(ValidationError).filter(ValidationError.invoice_id == inv.id,
+                                         ValidationError.rule != "duplicate").delete()
+        ext = ExtractedInvoice(invoice_number=inv.invoice_number, invoice_date=inv.invoice_date,
+                               supplier_name=inv.supplier_name, customer_name=inv.customer_name,
+                               subtotal=inv.subtotal, tax=inv.tax, total=inv.total, currency=inv.currency,
+                               line_items=[LineItemIn(description=l.description, quantity=l.quantity,
+                                                      unit_price=l.unit_price, tax=l.tax, amount=l.amount)
+                                           for l in inv.line_items])
+        errors = validate_invoice(ext, Decimal(settings.money_tolerance))
+        for e in errors:
+            db.add(ValidationError(invoice_id=inv.id, document_id=inv.document_id, **e))
+        inv.validation_status = "invalid" if any(e["severity"] == "error" for e in errors) else ("warning" if errors else "valid")
+        count += 1
+    db.commit()
+    return {"validated": count}
+
+
+def _to_extracted(inv: Invoice) -> ExtractedInvoice:
+    return ExtractedInvoice(invoice_number=inv.invoice_number, invoice_date=inv.invoice_date,
+                            supplier_name=inv.supplier_name, customer_name=inv.customer_name,
+                            subtotal=inv.subtotal, tax=inv.tax, total=inv.total, currency=inv.currency,
+                            line_items=[LineItemIn(description=l.description, quantity=l.quantity,
+                                                   unit_price=l.unit_price, tax=l.tax, amount=l.amount)
+                                        for l in inv.line_items])
+
+
+@router.post("/verification/run")
+def run_verification(body: VerificationRunIn, db: Session = Depends(get_db)):
+    tol = Decimal(settings.money_tolerance)
+    a_invs = db.query(Invoice).filter(Invoice.document_id == body.document_a_id).all()
+    if not a_invs:
+        raise HTTPException(404, "No invoices found for document_a")
+    results = []
+    if body.document_b_id:
+        b_invs = db.query(Invoice).filter(Invoice.document_id == body.document_b_id).all()
+        for a in a_invs:
+            best = None
+            for b in b_invs:
+                r = compare_pair(_to_extracted(a), _to_extracted(b), tol)
+                if best is None or r["verification_status"] == "match":
+                    best = (b, r)
+                    if r["verification_status"] == "match":
+                        break
+            if best is None:
+                rec = CrossVerification(document_a_id=body.document_a_id, invoice_a_id=a.id,
+                                        document_b_id=body.document_b_id, verification_status="missing_record",
+                                        field_comparisons=[], requires_manual_review=True,
+                                        match_basis="No invoice records in document_b")
+                db.add(rec); db.flush(); results.append(_verif_out(rec, a, None))
+            else:
+                b, r = best
+                rec = CrossVerification(document_a_id=body.document_a_id, invoice_a_id=a.id,
+                                        document_b_id=body.document_b_id, invoice_b_id=b.id,
+                                        verification_status=r["verification_status"],
+                                        field_comparisons=r["field_comparisons"],
+                                        requires_manual_review=r["requires_manual_review"],
+                                        match_basis="explicit document pair selected by user")
+                db.add(rec); db.flush()
+                a.cross_verification_status = r["verification_status"]
+                results.append(_verif_out(rec, a, b))
+    else:
+        # auto-match: search all other documents' invoices as candidates
+        others = db.query(Invoice).filter(Invoice.document_id != body.document_a_id).all()
+        cand_ext = [_to_extracted(o) for o in others]
+        for a in a_invs:
+            r = find_and_verify(_to_extracted(a), cand_ext, tol)
+            b = others[r["candidate_index"]] if r.get("candidate_index") is not None else None
+            rec = CrossVerification(document_a_id=body.document_a_id, invoice_a_id=a.id,
+                                    document_b_id=b.document_id if b else None,
+                                    invoice_b_id=b.id if b else None,
+                                    verification_status=r["verification_status"],
+                                    field_comparisons=r["field_comparisons"],
+                                    requires_manual_review=r["requires_manual_review"],
+                                    match_score=r.get("match_score"), match_basis=r.get("match_basis", ""))
+            db.add(rec); db.flush()
+            a.cross_verification_status = r["verification_status"]
+            results.append(_verif_out(rec, a, b))
+    db.commit()
+    return {"results": results, "count": len(results)}
+
+
+def _verif_out(rec: CrossVerification, a=None, b=None) -> dict:
+    return {"id": rec.id, "document_a_id": rec.document_a_id, "invoice_a_id": rec.invoice_a_id,
+            "document_b_id": rec.document_b_id, "invoice_b_id": rec.invoice_b_id,
+            "invoice_number_a": a.invoice_number if a else None,
+            "invoice_number_b": b.invoice_number if b else None,
+            "verification_status": rec.verification_status, "match_score": rec.match_score,
+            "match_basis": rec.match_basis, "field_comparisons": rec.field_comparisons or [],
+            "requires_manual_review": rec.requires_manual_review,
+            "created_at": rec.created_at.isoformat() if rec.created_at else None}
+
+
+@router.get("/verification/results")
+def verification_results(db: Session = Depends(get_db), page: int = Query(1, ge=1),
+                         page_size: int = Query(20, ge=1, le=200)):
+    query = db.query(CrossVerification).order_by(CrossVerification.created_at.desc())
+    items, total = _paginate(query, page, page_size)
+    return {"items": [_verif_out(r) for r in items], "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/search")
+def search(q: str = Query(""), limit: int = Query(20, ge=1, le=100), supplier: str | None = None,
+           file_type: str | None = None, status: str | None = None, db: Session = Depends(get_db)):
+    return {"results": keyword_search(db, q, limit, supplier, file_type, status), "query": q}
+
+
+@router.post("/search/semantic")
+def semantic(body: SemanticSearchIn, db: Session = Depends(get_db)):
+    return {"results": semantic_search(db, body.query, body.limit), "query": body.query,
+            "embedding_provider": settings.embedding_provider}
+
+
+@router.get("/jobs")
+def list_jobs(db: Session = Depends(get_db), page: int = Query(1, ge=1), page_size: int = Query(20, ge=1, le=200),
+              status: str | None = None):
+    query = db.query(ProcessingJob)
+    if status:
+        query = query.filter(ProcessingJob.status == status)
+    query = query.order_by(ProcessingJob.created_at.desc())
+    items, total = _paginate(query, page, page_size)
+    return {"items": [{"id": j.id, "document_id": j.document_id, "job_type": j.job_type.value,
+                       "status": j.status.value, "attempt": j.attempt,
+                       "duration_seconds": j.duration_seconds, "error_message": j.error_message,
+                       "created_at": j.created_at.isoformat() if j.created_at else None} for j in items],
+            "total": total, "page": page, "page_size": page_size}
+
+
+@router.get("/jobs/{job_id}")
+def get_job(job_id: str, db: Session = Depends(get_db)):
+    j = db.get(ProcessingJob, job_id)
+    if not j:
+        raise HTTPException(404, "Job not found")
+    return {"id": j.id, "document_id": j.document_id, "status": j.status.value, "attempt": j.attempt,
+            "duration_seconds": j.duration_seconds, "error_message": j.error_message}
+
+
+@router.post("/jobs/{job_id}/retry", status_code=202)
+def retry_job(job_id: str, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    old = db.get(ProcessingJob, job_id)
+    if not old:
+        raise HTTPException(404, "Job not found")
+    doc = db.get(Document, old.document_id) if old.document_id else None
+    if not doc or not doc.stored_filename:
+        raise HTTPException(422, "Source document/file no longer available")
+    job = ProcessingJob(document_id=doc.id, job_type=JobType.document_processing,
+                        status=JobStatus.queued, attempt=old.attempt + 1)
+    db.add(job)
+    db.commit()
+    dispatch(job.id, doc.id, str(settings.storage_path / doc.stored_filename), background_tasks)
+    return {"job_id": job.id, "document_id": doc.id, "status": "queued", "attempt": job.attempt}
+
+
+@router.get("/dashboard/stats")
+def dashboard_stats(db: Session = Depends(get_db)):
+    total_docs = db.query(func.count(Document.id)).scalar() or 0
+    processed = db.query(func.count(Document.id)).filter(
+        Document.status.in_([DocStatus.completed, DocStatus.partial])).scalar() or 0
+    pending = db.query(func.count(Document.id)).filter(
+        Document.status.in_([DocStatus.queued, DocStatus.processing])).scalar() or 0
+    failed = db.query(func.count(Document.id)).filter(Document.status == DocStatus.failed).scalar() or 0
+    invoices = db.query(func.count(Invoice.id)).scalar() or 0
+    issues = db.query(func.count(ValidationError.id)).scalar() or 0
+    dups = db.query(func.count(Invoice.id)).filter(Invoice.duplicate_status != "none").scalar() or 0
+    recent_docs = db.query(Document).order_by(Document.created_at.desc()).limit(8).all()
+    recent_alerts = db.query(ValidationError).order_by(ValidationError.created_at.desc()).limit(8).all()
+    activity = (db.query(func.date(ProcessingJob.created_at).label("day"), func.count(ProcessingJob.id))
+                .group_by(func.date(ProcessingJob.created_at)).order_by("day").all())
+    by_type = db.query(Document.file_type, func.count(Document.id)).group_by(Document.file_type).all()
+    return {"total_documents": total_docs, "processed_documents": processed, "pending_documents": pending,
+            "failed_documents": failed, "extracted_invoices": invoices, "validation_issues": issues,
+            "duplicate_invoices": dups,
+            "success_rate": round(100 * processed / total_docs, 1) if total_docs else 0,
+            "recent_uploads": [_doc_out(d) for d in recent_docs],
+            "recent_alerts": [{"id": e.id, "invoice_id": e.invoice_id, "rule": e.rule, "field": e.field,
+                               "severity": e.severity, "message": e.message} for e in recent_alerts],
+            "activity": [{"date": str(a[0]), "jobs": a[1]} for a in activity],
+            "by_type": [{"type": t or "unknown", "count": c} for t, c in by_type]}

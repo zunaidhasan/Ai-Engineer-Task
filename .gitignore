@@ -1,0 +1,14 @@
+.env
+__pycache__/
+*.pyc
+.pytest_cache/
+backend/storage/
+storage/
+*.db
+frontend/node_modules/
+frontend/.next/
+frontend/test-results/
+sample_data/_tmp*
+.DS_Store
+.idea/
+.vscode/
