@@ -48,12 +48,16 @@ def compare_pair(a: ExtractedInvoice, b: ExtractedInvoice, tolerance: Decimal) -
                       "value_b": [[d, _str(v)] for d, v in lb], "difference": None,
                       "status": "match" if la == lb else "mismatch"})
     statuses = [c["status"] for c in comps]
-    if "mismatch" in statuses and "match" in statuses:
+    matched = sum(1 for s in statuses if s == "match")
+    if "mismatch" in statuses and matched:
         overall = "partial"
     elif "mismatch" in statuses:
         overall = "mismatch"
     elif any(s == "missing_one" for s in statuses):
         overall = "partial"
+    elif matched == 0:
+        # nothing comparable on either side: never claim a match on absence of evidence
+        overall = "no_comparable_data"
     else:
         overall = "match"
     return {"field_comparisons": comps, "verification_status": overall,

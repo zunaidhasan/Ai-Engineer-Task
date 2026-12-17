@@ -60,8 +60,21 @@ dataset in `sample_data/` + `scripts/generate_sample_data.py` + `scripts/evaluat
 real measured metrics in `docs/EVALUATION_REPORT.md`. Frontend verified by production build +
 Playwright spec (`frontend/tests/workflow.spec.ts`); browser run reported honestly.
 
+## 5b. Post-QA independent audit
+See `docs/FINAL_GAP_ANALYSIS.md` (reviewer methodology, severity, evidence). Status:
+- **Fixed + regression-tested:** C1 (retry idempotency), H1 (no false match on empty pair),
+  H2 (streaming bounded upload + batch cap), H3 (delete cleans dependents + FK pragma),
+  H4 (SQL-level amount/date/supplier filters on invoices + search), H5 (Document screen Extraction/
+  Validation columns), H6 (correction validation + no-op-free audit), plus M1/M2/M5/M6/M8/M9/M11,
+  L1/L5 and live-polling Validation Center.
+- **Known limitations (documented in FINAL_GAP_ANALYSIS.md):** M3 no auth/rate limiting, M4 no
+  response models, M7 merged-cell back-fill, M10 e2e breadth, L2/L3/L4/L6/L7.
+- **Measured after fixes:** pytest **44 passed**; Playwright **5 passed** (restarted production
+  build); `npm run build` ✓; live API health ✓.
+
 ## 6. Deliverables checklist
 README ✓ · docs/architecture.mmd + architecture.svg ✓ · docs/DATABASE_SCHEMA.md + Alembic
 migration ✓ · docker-compose.yml ✓ · docs/API_DOCUMENTATION.md ✓ · docs/TESTING_REPORT.md ✓ ·
-docs/EVALUATION_REPORT.md (measured) ✓ · docs/AI_DISCLOSURE.md + extraction/prompts/ ✓ ·
-docs/WALKTHROUGH_SCRIPT.md (script; video NOT recorded — manual step) ✓ · .env.example ✓ · .gitignore ✓
+docs/EVALUATION_REPORT.md (measured) ✓ · docs/FINAL_GAP_ANALYSIS.md ✓ · docs/AI_DISCLOSURE.md +
+extraction/prompts/ ✓ · docs/WALKTHROUGH_SCRIPT.md (script; video NOT recorded — manual step) ✓ ·
+.env.example ✓ · .gitignore ✓

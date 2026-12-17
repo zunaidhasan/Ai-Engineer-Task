@@ -11,13 +11,14 @@ export default function UploadPage() {
   const [drag, setDrag] = useState(false);
   const [result, setResult] = useState<any>(null);
   const [error, setError] = useState<string>("");
+  const [progress, setProgress] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const qc = useQueryClient();
 
   const mut = useMutation({
-    mutationFn: () => uploadFiles(files),
-    onSuccess: (r) => { setResult(r); qc.invalidateQueries(); },
-    onError: (e: any) => setError(String(e.message || e)),
+    mutationFn: () => uploadFiles(files, setProgress),
+    onSuccess: (r) => { setResult(r); setProgress(100); qc.invalidateQueries(); },
+    onError: (e: any) => { setError(String(e.message || e)); setProgress(0); },
   });
 
   const add = (list: FileList | null) => {
@@ -55,9 +56,15 @@ export default function UploadPage() {
                 <button className="text-red-600 hover:underline" onClick={() => setFiles(files.filter((_, j) => j !== i))}>Remove</button>
               </div>
             ))}
-            <button className={btnPrimary} disabled={mut.isPending} onClick={() => mut.mutate()}>
-              {mut.isPending ? "Uploading…" : `Upload ${files.length} file(s) & process`}
+            <button className={btnPrimary} disabled={mut.isPending} onClick={() => { setProgress(0); mut.mutate(); }}>
+              {mut.isPending ? `Uploading… ${progress}%` : `Upload ${files.length} file(s) & process`}
             </button>
+            {mut.isPending && (
+              <div className="h-2 w-full overflow-hidden rounded-full bg-gray-200" role="progressbar"
+                   aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
+                <div className="h-full rounded-full bg-indigo-600 transition-all" style={{ width: `${progress}%` }} />
+              </div>
+            )}
           </div>
         )}
         {error && <div className="mt-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700">{error}</div>}

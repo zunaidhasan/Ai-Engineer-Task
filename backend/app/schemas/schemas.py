@@ -84,3 +84,10 @@ class ValidationRunIn(BaseModel):
 class SemanticSearchIn(BaseModel):
     query: str
     limit: int = 10
+    supplier: Optional[str] = None
+    doc_type: Optional[str] = None
+    status: Optional[str] = None
+    date_from: Optional[str] = None
+    date_to: Optional[str] = None
+    min_total: Optional[str] = None
+    max_total: Optional[str] = None

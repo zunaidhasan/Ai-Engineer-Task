@@ -1,6 +1,7 @@
 """Excel processor: every worksheet, header detection, merged/blank handling, sheet+row refs.
 XLSX via openpyxl, XLS via python-calamine."""
 import re
+import time
 from pathlib import Path
 from ..schemas.schemas import UnifiedDocument, UnifiedPage
 
@@ -23,7 +24,7 @@ def _looks_like_header(row: list) -> bool:
 
 
 class ExcelProcessor:
-    def process(self, path: Path, document_id: str, filename: str) -> UnifiedDocument:
+    def process(self, path: Path, document_id: str, filename: str, deadline: float | None = None) -> UnifiedDocument:
         ext = path.suffix.lower()
         warnings: list[str] = []
         pages: list[UnifiedPage] = []
@@ -48,6 +49,8 @@ class ExcelProcessor:
             return UnifiedDocument(document_id=document_id, original_filename=filename, file_type="excel",
                                    status="failed", warnings=[f"Cannot parse spreadsheet: {e}"])
         for sheet_name, rows in sheets.items():
+            if deadline is not None and time.time() > deadline:
+                raise TimeoutError(f"Spreadsheet processing exceeded the job time limit at sheet '{sheet_name}'")
             headers = None
             dict_rows = []
             for r_idx, row in enumerate(rows, start=1):

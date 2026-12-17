@@ -7,7 +7,7 @@ ENCODINGS = ["utf-8-sig", "utf-8", "latin-1", "cp1252"]
 
 
 class CSVProcessor:
-    def process(self, path: Path, document_id: str, filename: str) -> UnifiedDocument:
+    def process(self, path: Path, document_id: str, filename: str, deadline: float | None = None) -> UnifiedDocument:
         warnings: list[str] = []
         raw = path.read_bytes()
         if not raw.strip():

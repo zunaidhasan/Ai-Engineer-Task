@@ -32,7 +32,8 @@ export default function DocumentsPage() {
             <table className="min-w-full">
               <thead><tr className="border-b border-gray-100">
                 <th className={thCls}>Filename</th><th className={thCls}>Type</th><th className={thCls}>Uploaded</th>
-                <th className={thCls}>Status</th><th className={thCls}>Pages/Sheets</th><th className={thCls}>Invoices</th><th className={thCls}>Class</th>
+                <th className={thCls}>Status</th><th className={thCls}>Pages/Sheets</th>
+                <th className={thCls}>Extraction</th><th className={thCls}>Validation</th><th className={thCls}>Invoices</th>
               </tr></thead>
               <tbody>
                 {data.items.map((d: any) => (
@@ -42,8 +43,9 @@ export default function DocumentsPage() {
                     <td className={tdCls}>{d.created_at ? new Date(d.created_at).toLocaleString() : "—"}</td>
                     <td className={tdCls}><Badge value={d.status} /></td>
                     <td className={tdCls}>{d.page_count || d.sheet_count || "—"}</td>
+                    <td className={tdCls}><Badge value={d.extraction_status} /></td>
+                    <td className={tdCls}><Badge value={d.validation_status} /></td>
                     <td className={tdCls}>{d.invoice_count}</td>
-                    <td className={tdCls}>{d.document_class || "—"}</td>
                   </tr>
                 ))}
               </tbody>

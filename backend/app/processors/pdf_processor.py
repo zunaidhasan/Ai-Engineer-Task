@@ -1,6 +1,7 @@
 """PyMuPDF processor: digital text first, OCR per scanned page, bounded/batched,
 page-by-page (never loads all rendered pages), per-page failure tracking."""
 import io
+import time
 from pathlib import Path
 from ..schemas.schemas import UnifiedDocument, UnifiedPage
 from .ocr_processor import ocr_image, ocr_available
@@ -9,7 +10,7 @@ MIN_DIGITAL_CHARS = 20
 
 
 class PDFProcessor:
-    def process(self, path: Path, document_id: str, filename: str) -> UnifiedDocument:
+    def process(self, path: Path, document_id: str, filename: str, deadline: float | None = None) -> UnifiedDocument:
         import pymupdf
         warnings: list[str] = []
         pages: list[UnifiedPage] = []
@@ -26,6 +27,9 @@ class PDFProcessor:
                                    warnings=["PDF is encrypted/password-protected"])
         ok_engine, engine_name = ocr_available()
         for i, page in enumerate(doc, start=1):  # streaming iteration, one page at a time
+            if deadline is not None and time.time() > deadline:
+                doc.close()
+                raise TimeoutError(f"PDF processing exceeded the job time limit at page {i}")
             try:
                 text = (page.get_text("text") or "").strip()
                 method = "digital"

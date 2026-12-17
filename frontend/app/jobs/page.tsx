@@ -1,21 +1,39 @@
 "use client";
+import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import Link from "next/link";
 import { getJobs, retryJob } from "@/lib/api";
 import { Badge, btnSecondary, Card, Empty, ErrorBox, Loading, tdCls, thCls } from "@/components/ui";
 
 export default function JobsPage() {
+  const [status, setStatus] = useState("");
   const qc = useQueryClient();
-  const { data, isLoading, error } = useQuery({ queryKey: ["jobs"], queryFn: getJobs, refetchInterval: 4000 });
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["jobs", status],
+    queryFn: () => getJobs(status),
+    refetchInterval: 4000,
+  });
   const retry = useMutation({ mutationFn: (id: string) => retryJob(id), onSuccess: () => qc.invalidateQueries({ queryKey: ["jobs"] }) });
+  const counts = (data?.items || []).reduce((acc: Record<string, number>, j: any) => {
+    acc[j.status] = (acc[j.status] || 0) + 1;
+    return acc;
+  }, {});
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold">Job Monitoring</h1>
         <p className="text-sm text-gray-500">Background processing jobs (OCR/extraction). Failed jobs can be retried — the source file is kept.</p>
       </div>
+      <div className="flex flex-wrap items-center gap-2">
+        {["", "queued", "processing", "completed", "failed"].map((s) => (
+          <button key={s || "all"} onClick={() => setStatus(s)}
+            className={`rounded-lg px-3 py-1.5 text-sm font-medium ${status === s ? "bg-indigo-600 text-white" : "border border-gray-300 bg-white text-gray-600 hover:bg-gray-50"}`}>
+            {s ? `${s}${counts[s] !== undefined ? ` (${counts[s]})` : ""}` : "all"}
+          </button>
+        ))}
+      </div>
       <Card>
-        {isLoading ? <Loading /> : error ? <ErrorBox error={error} /> : !data?.items?.length ? <Empty label="No jobs yet." /> : (
+        {isLoading ? <Loading /> : error ? <ErrorBox error={error} /> : !data?.items?.length ? <Empty label={status ? `No ${status} jobs.` : "No jobs yet."} /> : (
           <div className="overflow-x-auto">
             <table className="min-w-full">
               <thead><tr className="border-b border-gray-100">

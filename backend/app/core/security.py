@@ -1,6 +1,10 @@
+import hashlib
 import re
 import uuid
 from pathlib import Path
+
+HEAD_BYTES = 8192
+CHUNK_BYTES = 1024 * 1024
 
 ALLOWED_EXTENSIONS = {".pdf", ".jpg", ".jpeg", ".png", ".tif", ".tiff", ".xlsx", ".xls", ".csv"}
 MIME_BY_EXT = {
@@ -48,6 +52,60 @@ def validate_upload(filename: str, content_type: str | None, data: bytes, max_by
     if ct and ct != "application/octet-stream" and ext in MIME_BY_EXT and ct not in MIME_BY_EXT[ext]:
         errors.append(f"MIME type '{content_type}' not allowed for {ext}")
     return errors
+
+
+def validate_upload_meta(filename: str, content_type: str | None) -> list[str]:
+    """Extension + declared MIME check, done before any bytes are written."""
+    errors: list[str] = []
+    ext = Path(filename).suffix.lower()
+    if ext not in ALLOWED_EXTENSIONS:
+        errors.append(f"Unsupported file extension '{ext}'. Allowed: {sorted(ALLOWED_EXTENSIONS)}")
+    ct = content_type.split(";")[0].strip() if content_type else ""
+    if ct and ct != "application/octet-stream" and ext in MIME_BY_EXT and ct not in MIME_BY_EXT[ext]:
+        errors.append(f"MIME type '{content_type}' not allowed for {ext}")
+    return errors
+
+
+def validate_magic(filename: str, head: bytes) -> list[str]:
+    ext = Path(filename).suffix.lower()
+    if ext in MAGIC and len(head) >= 4 and not head.startswith(MAGIC[ext]) and not (
+        ext in (".tif", ".tiff") and head.startswith(b"MM\x00*")):
+        return [f"File content does not match {ext} format (magic-byte check failed)"]
+    return []
+
+
+async def save_upload_stream(upload, dest: Path, max_bytes: int) -> tuple[int, str, bytes, list[str]]:
+    """Stream an UploadFile to disk in bounded chunks, enforcing the size cap as we go.
+
+    Returns (size, sha256_hex, head_bytes, errors). The destination file is removed when
+    the cap is exceeded or the upload is empty, so oversized input never stays on disk and
+    the whole body is never held in memory.
+    """
+    size = 0
+    digest = hashlib.sha256()
+    head = b""
+    try:
+        with dest.open("wb") as fh:
+            while True:
+                chunk = await upload.read(CHUNK_BYTES)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > max_bytes:
+                    fh.close()
+                    dest.unlink(missing_ok=True)
+                    return size, "", head, [f"File exceeds size limit of {max_bytes} bytes"]
+                if len(head) < HEAD_BYTES:
+                    head += chunk[: HEAD_BYTES - len(head)]
+                digest.update(chunk)
+                fh.write(chunk)
+    except Exception:
+        dest.unlink(missing_ok=True)
+        raise
+    if size == 0:
+        dest.unlink(missing_ok=True)
+        return 0, "", head, ["Empty file"]
+    return size, digest.hexdigest(), head, []
 
 
 def stored_path(storage_dir: Path, original_name: str) -> Path:

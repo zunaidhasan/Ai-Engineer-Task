@@ -1,15 +1,15 @@
-import hashlib
 from datetime import datetime, timezone
 from decimal import Decimal
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile
 from fastapi.responses import JSONResponse
 from sqlalchemy import func, or_
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, selectinload
 
 from ..core.config import get_settings
 from ..core.database import get_db
-from ..core.security import safe_filename, stored_path, validate_upload
-from ..extraction.provider import parse_money
+from ..core.security import (safe_filename, save_upload_stream, stored_path,
+                             validate_magic, validate_upload_meta)
+from ..extraction.provider import normalize_date, parse_money
 from ..models.models import (CrossVerification, Document, DocumentChunk, Invoice, InvoiceLineItem,
                              ManualCorrection, ProcessingHistory, ProcessingJob, ValidationError,
                              DocStatus, JobStatus, JobType)
@@ -25,14 +25,33 @@ settings = get_settings()
 
 
 def _doc_out(d: Document) -> dict:
+    invoices = d.invoices
+    if d.status == DocStatus.failed:
+        extraction_status = "failed"
+    elif d.status in (DocStatus.queued, DocStatus.processing):
+        extraction_status = "pending"
+    elif invoices:
+        extraction_status = "extracted"
+    else:
+        extraction_status = "none"
+    statuses = [i.validation_status for i in invoices]
+    if "invalid" in statuses:
+        validation_status = "invalid"
+    elif "warning" in statuses:
+        validation_status = "warning"
+    elif statuses and all(s == "valid" for s in statuses):
+        validation_status = "valid"
+    else:
+        validation_status = None
     return {"id": d.id, "original_filename": d.original_filename, "file_type": d.file_type,
             "file_extension": d.file_extension, "mime_type": d.mime_type, "file_size": d.file_size,
             "sha256": d.sha256, "status": d.status.value if d.status else None,
             "page_count": d.page_count, "sheet_count": d.sheet_count,
             "document_class": d.document_class, "warnings": d.warnings or [],
+            "extraction_status": extraction_status, "validation_status": validation_status,
             "error_message": d.error_message, "created_at": d.created_at.isoformat() if d.created_at else None,
             "updated_at": d.updated_at.isoformat() if d.updated_at else None,
-            "invoice_count": len(d.invoices)}
+            "invoice_count": len(invoices)}
 
 
 def _inv_out(i: Invoice) -> dict:
@@ -63,18 +82,33 @@ def _paginate(query, page: int, page_size: int):
     return items, total
 
 
+MAX_BATCH_FILES = 50
+
+
+def _parse_amount(raw: str | None, field: str) -> Decimal | None:
+    if raw is None or raw == "":
+        return None
+    try:
+        return Decimal(str(raw))
+    except Exception:
+        raise HTTPException(422, f"{field} must be a decimal number")
+
+
 async def _ingest(db: Session, background_tasks: BackgroundTasks, file: UploadFile) -> dict:
-    data = await file.read()
     fname = safe_filename(file.filename or "unnamed")
-    errors = validate_upload(fname, file.content_type, data, settings.max_upload_bytes)
-    if errors:
-        return {"filename": fname, "accepted": False, "errors": errors}
+    meta_errors = validate_upload_meta(fname, file.content_type)
+    if meta_errors:
+        return {"filename": fname, "accepted": False, "errors": meta_errors}
     stored = stored_path(settings.storage_path, fname)
-    stored.write_bytes(data)
+    size, sha, head, errors = await save_upload_stream(file, stored, settings.max_upload_bytes)
+    if not errors:
+        errors = validate_magic(fname, head)
+    if errors:
+        stored.unlink(missing_ok=True)
+        return {"filename": fname, "accepted": False, "errors": errors}
     doc = Document(original_filename=fname, stored_filename=stored.name,
                    file_extension=stored.suffix.lower(), mime_type=file.content_type,
-                   file_size=len(data), sha256=hashlib.sha256(data).hexdigest(),
-                   status=DocStatus.queued)
+                   file_size=size, sha256=sha, status=DocStatus.queued)
     db.add(doc)
     db.flush()
     job = ProcessingJob(document_id=doc.id, job_type=JobType.document_processing, status=JobStatus.queued)
@@ -109,6 +143,8 @@ async def upload_one(background_tasks: BackgroundTasks, db: Session = Depends(ge
 @router.post("/documents/upload/batch", status_code=202)
 async def upload_batch(background_tasks: BackgroundTasks, db: Session = Depends(get_db),
                        files: list[UploadFile] = File(...)):
+    if len(files) > MAX_BATCH_FILES:
+        raise HTTPException(413, f"Batch too large: {len(files)} files (max {MAX_BATCH_FILES})")
     results = []
     for f in files:  # per-file isolation: one bad file never blocks the batch
         try:
@@ -125,7 +161,7 @@ async def upload_batch(background_tasks: BackgroundTasks, db: Session = Depends(
 def list_documents(db: Session = Depends(get_db), page: int = Query(1, ge=1),
                    page_size: int = Query(20, ge=1, le=200), status: str | None = None,
                    file_type: str | None = None, q: str | None = None):
-    query = db.query(Document)
+    query = db.query(Document).options(selectinload(Document.invoices))
     if status:
         query = query.filter(Document.status == status)
     if file_type:
@@ -148,6 +184,19 @@ def get_document(document_id: str, db: Session = Depends(get_db)):
     out["pages"] = [{"id": p.id, "kind": p.kind, "page_number": p.page_number, "sheet_name": p.sheet_name,
                      "text": p.text, "extraction_method": p.extraction_method, "rows": p.rows} for p in d.pages]
     return out
+
+
+@router.get("/documents/{document_id}/history")
+def document_history(document_id: str, db: Session = Depends(get_db)):
+    """Processing + correction audit trail for a document (incl. archived artifacts on retry)."""
+    d = db.get(Document, document_id)
+    if not d:
+        raise HTTPException(404, "Document not found")
+    rows = (db.query(ProcessingHistory).filter(ProcessingHistory.document_id == document_id)
+            .order_by(ProcessingHistory.created_at.asc()).all())
+    return {"document_id": document_id, "history": [
+        {"id": h.id, "job_id": h.job_id, "event": h.event, "detail": h.detail,
+         "created_at": h.created_at.isoformat() if h.created_at else None} for h in rows]}
 
 
 @router.get("/documents/{document_id}/status")
@@ -183,6 +232,15 @@ def delete_document(document_id: str, db: Session = Depends(get_db)):
                 p.unlink()
         except Exception:
             pass
+    # explicit dependency cleanup (FKs are not cascaded on every engine)
+    db.query(CrossVerification).filter(or_(CrossVerification.document_a_id == document_id,
+                                           CrossVerification.document_b_id == document_id)).delete(
+        synchronize_session=False)
+    db.query(ValidationError).filter(ValidationError.document_id == document_id).delete(
+        synchronize_session=False)
+    db.query(ProcessingHistory).filter(ProcessingHistory.document_id == document_id).delete(
+        synchronize_session=False)
+    db.flush()
     db.delete(d)
     db.commit()
     return {"deleted": True, "document_id": document_id}
@@ -192,18 +250,27 @@ def delete_document(document_id: str, db: Session = Depends(get_db)):
 def list_invoices(db: Session = Depends(get_db), page: int = Query(1, ge=1),
                   page_size: int = Query(20, ge=1, le=200), supplier: str | None = None,
                   validation_status: str | None = None, manual_review: bool | None = None,
-                  date_from: str | None = None, date_to: str | None = None):
+                  duplicate_status: str | None = None,
+                  date_from: str | None = None, date_to: str | None = None,
+                  min_total: str | None = None, max_total: str | None = None):
     query = db.query(Invoice)
     if supplier:
         query = query.filter(Invoice.supplier_name.ilike(f"%{supplier}%"))
     if validation_status:
         query = query.filter(Invoice.validation_status == validation_status)
+    if duplicate_status:
+        query = query.filter(Invoice.duplicate_status == duplicate_status)
     if manual_review is not None:
         query = query.filter(Invoice.requires_manual_review == manual_review)
     if date_from:
         query = query.filter(Invoice.invoice_date >= date_from)
     if date_to:
         query = query.filter(Invoice.invoice_date <= date_to)
+    lo, hi = _parse_amount(min_total, "min_total"), _parse_amount(max_total, "max_total")
+    if lo is not None:
+        query = query.filter(Invoice.total >= lo)
+    if hi is not None:
+        query = query.filter(Invoice.total <= hi)
     query = query.order_by(Invoice.created_at.desc())
     items, total = _paginate(query, page, page_size)
     return {"items": [_inv_out(i) for i in items], "total": total, "page": page, "page_size": page_size}
@@ -229,11 +296,29 @@ def correct_invoice(invoice_id: str, body: CorrectionIn, db: Session = Depends(g
         raise HTTPException(404, "Invoice not found")
     allowed = {"invoice_number", "invoice_date", "supplier_name", "customer_name",
                "subtotal", "tax", "total", "currency"}
+    MONEY_FIELDS = {"subtotal", "tax", "total"}
     for field, value in (body.fields or {}).items():
         if field not in allowed:
             continue
         original = getattr(inv, field)
-        new_val = parse_money(value) if field in ("subtotal", "tax", "total") else value
+        if field in MONEY_FIELDS:
+            if value is None or value == "":
+                new_val = None
+            else:
+                new_val = parse_money(value)
+                if new_val is None:
+                    raise HTTPException(422, f"Invalid monetary value for '{field}': {value!r}")
+        elif field == "invoice_date":
+            new_val = normalize_date(value) if value else None
+            if value and new_val is None:
+                raise HTTPException(422, f"Unrecognised invoice date: {value!r} (use YYYY-MM-DD or DD Mon YYYY)")
+        else:
+            new_val = value
+        # skip no-op corrections so the audit trail only contains real changes
+        same = (original == new_val) if not isinstance(original, Decimal) else (
+            new_val is not None and original == new_val)
+        if same or (original is None and new_val in (None, "")):
+            continue
         db.add(ManualCorrection(invoice_id=inv.id, field=field,
                                 original_value=str(original) if original is not None else None,
                                 corrected_value=str(new_val) if new_val is not None else None,
@@ -248,6 +333,9 @@ def correct_invoice(invoice_id: str, body: CorrectionIn, db: Session = Depends(g
                     target = existing
                     break
             if target:
+                if (target.quantity, target.unit_price, target.tax, target.amount) == (
+                        li.quantity, li.unit_price, li.tax, li.amount):
+                    continue  # unchanged line item: no audit noise
                 db.add(ManualCorrection(invoice_id=inv.id, field=f"line_item:{li.description}",
                                         line_item_id=target.id,
                                         original_value={"quantity": str(target.quantity), "unit_price": str(target.unit_price),
@@ -403,14 +491,22 @@ def verification_results(db: Session = Depends(get_db), page: int = Query(1, ge=
 
 @router.get("/search")
 def search(q: str = Query(""), limit: int = Query(20, ge=1, le=100), supplier: str | None = None,
-           file_type: str | None = None, status: str | None = None, db: Session = Depends(get_db)):
-    return {"results": keyword_search(db, q, limit, supplier, file_type, status), "query": q}
+           file_type: str | None = None, status: str | None = None,
+           date_from: str | None = None, date_to: str | None = None,
+           min_total: str | None = None, max_total: str | None = None,
+           db: Session = Depends(get_db)):
+    _parse_amount(min_total, "min_total")
+    _parse_amount(max_total, "max_total")
+    return {"results": keyword_search(db, q, limit, supplier, file_type, status,
+                                      date_from, date_to, min_total, max_total), "query": q}
 
 
 @router.post("/search/semantic")
 def semantic(body: SemanticSearchIn, db: Session = Depends(get_db)):
-    return {"results": semantic_search(db, body.query, body.limit), "query": body.query,
-            "embedding_provider": settings.embedding_provider}
+    return {"results": semantic_search(db, body.query, body.limit, body.supplier, body.doc_type,
+                                       body.status, body.date_from, body.date_to,
+                                       body.min_total, body.max_total),
+            "query": body.query, "embedding_provider": settings.embedding_provider}
 
 
 @router.get("/jobs")

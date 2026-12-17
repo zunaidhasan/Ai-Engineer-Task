@@ -16,8 +16,36 @@ export default function InvoiceDetail() {
   const [items, setItems] = useState<any[] | null>(null);
   const [saved, setSaved] = useState(false);
 
+  // Only send genuinely changed values so the audit trail has no no-op rows.
+  const collectChanges = () => {
+    const fields: Record<string, string> = {};
+    if (form) {
+      FIELDS.forEach((k) => {
+        const orig = inv?.[k] === null || inv?.[k] === undefined ? "" : String(inv[k]);
+        const cur = form[k] ?? "";
+        if (orig !== cur) fields[k] = cur;
+      });
+    }
+    let line_items: any[] | undefined;
+    if (items && inv) {
+      const norm = (rows: any[]) =>
+        JSON.stringify(rows.map((r) => ({
+          description: r.description ?? "", quantity: r.quantity ?? null,
+          unit_price: r.unit_price ?? null, tax: r.tax ?? null, amount: r.amount ?? null,
+        })));
+      const original = inv.line_items.map((l: any) => ({
+        description: l.description, quantity: l.quantity, unit_price: l.unit_price,
+        tax: l.tax, amount: l.amount,
+      }));
+      if (norm(original) !== norm(items)) line_items = items;
+    }
+    return { fields, line_items };
+  };
+  const pendingChanges = form ? collectChanges() : { fields: {}, line_items: undefined };
+  const hasChanges = Object.keys(pendingChanges.fields).length > 0 || !!pendingChanges.line_items;
+
   const save = useMutation({
-    mutationFn: () => patchInvoice(id, { fields: form, line_items: items, corrected_by: "ui-reviewer" }),
+    mutationFn: () => patchInvoice(id, { ...collectChanges(), corrected_by: "ui-reviewer" }),
     onSuccess: () => { setSaved(true); setForm(null); setItems(null); qc.invalidateQueries({ queryKey: ["invoice", id] }); qc.invalidateQueries({ queryKey: ["validation", id] }); },
   });
   const rerun = useMutation({ mutationFn: () => runValidation(id), onSuccess: () => qc.invalidateQueries() });
@@ -62,7 +90,7 @@ export default function InvoiceDetail() {
               <span className="mb-1 block text-xs font-semibold uppercase text-gray-500">{f.replace("_", " ")}
                 {inv.confidence?.[f] !== undefined && <span className="ml-1 font-normal normal-case text-gray-400">(conf {Number(inv.confidence[f]).toFixed(2)})</span>}</span>
               {editing
-                ? <input className={inputCls} value={cur(f)} onChange={(e) => setForm({ ...form, [f]: e.target.value })} />
+                ? <input aria-label={f} className={inputCls} value={cur(f)} onChange={(e) => setForm({ ...form, [f]: e.target.value })} />
                 : <div className="rounded-lg bg-gray-50 px-3 py-2 text-sm">{inv[f] ?? "—"}</div>}
               {inv.missing_fields?.includes(f) && <span className="text-xs text-red-600">missing</span>}
             </label>
@@ -76,7 +104,9 @@ export default function InvoiceDetail() {
             </>
           ) : (
             <>
-              <button className={btnPrimary} disabled={save.isPending} onClick={() => save.mutate()}>{save.isPending ? "Saving…" : "Save correction"}</button>
+              <button className={btnPrimary} disabled={save.isPending || !hasChanges} onClick={() => save.mutate()}>
+                {save.isPending ? "Saving…" : hasChanges ? "Save correction" : "No changes"}
+              </button>
               <button className={btnSecondary} onClick={() => { setForm(null); setItems(null); }}>Cancel</button>
             </>
           )}
@@ -95,7 +125,7 @@ export default function InvoiceDetail() {
                   <td className={tdCls}>{editing ? <input className={inputCls} value={li.description || ""} onChange={(e) => { const c = [...items!]; c[i] = { ...c[i], description: e.target.value }; setItems(c); }} /> : (li.description || "—")}</td>
                   {editing
                     ? (["quantity", "unit_price", "tax", "amount"] as const).map((k) => (
-                        <td key={k} className={tdCls}><input className={inputCls} value={li[k] ?? ""} onChange={(e) => { const c = [...items!]; c[i] = { ...c[i], [k]: e.target.value || null }; setItems(c); }} /></td>))
+                        <td key={k} className={tdCls}><input aria-label={`${li.description || "item"} ${k}`} className={inputCls} value={li[k] ?? ""} onChange={(e) => { const c = [...items!]; c[i] = { ...c[i], [k]: e.target.value || null }; setItems(c); }} /></td>))
                     : (<><td className={tdCls}>{li.quantity ?? "—"}</td><td className={tdCls}>{li.unit_price ?? "—"}</td><td className={tdCls}>{li.tax ?? "—"}</td><td className={tdCls}>{li.amount ?? "—"}</td></>)}
                 </tr>
               ))}

@@ -5,6 +5,9 @@ import numpy as np
 
 
 def ocr_available() -> tuple[bool, str]:
+    from ..core.config import get_settings
+    if not get_settings().ocr_enabled:
+        return False, ""  # OCR disabled by configuration (OCR_ENABLED=false)
     if shutil.which("tesseract"):
         try:
             import pytesseract  # noqa

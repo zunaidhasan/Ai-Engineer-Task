@@ -1,25 +1,77 @@
 """End-to-end pipeline: processor -> extraction -> invoices -> validation -> chunks/history.
-Single function used by both the inline BackgroundTasks transport and the Celery task."""
-import hashlib
+Single function used by both the inline BackgroundTasks transport and the Celery task.
+
+Reprocessing is idempotent: derived artifacts for the document are archived into
+processing_history and then replaced, so a retry never duplicates invoices/pages/chunks.
+"""
 import time
 import traceback
 from decimal import Decimal
 from pathlib import Path
 
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from ..core.config import get_settings
 from ..extraction.provider import embed_text, extract_invoice
 from ..extraction.spreadsheet import invoices_from_spreadsheet
-from ..models.models import (Document, DocumentPage, DocumentChunk, Invoice, InvoiceLineItem,
-                             ProcessingHistory, ProcessingJob, ValidationError, DocStatus, JobStatus)
+from ..models.models import (CrossVerification, Document, DocumentPage, DocumentChunk, Invoice,
+                             InvoiceLineItem, ManualCorrection, ProcessingHistory, ProcessingJob,
+                             ValidationError, DocStatus, JobStatus)
 from ..processors import get_processor
 from ..schemas.schemas import ExtractedInvoice
 from ..validation.engine import validate_invoice, detect_duplicate, normalize_invoice_number
 
 
+class ProcessingTimeout(RuntimeError):
+    pass
+
+
 def _history(db, doc_id, job_id, event, detail=None):
     db.add(ProcessingHistory(document_id=doc_id, job_id=job_id, event=event, detail=detail or {}))
+
+
+def _archive_and_reset_artifacts(db: Session, doc_id: str, job_id: str) -> None:
+    """Snapshot previous extraction/corrections into processing_history, then delete derived rows.
+
+    Keeps an audit trail (requirement: processing history + correction history) while making
+    reprocessing idempotent.
+    """
+    invoices = db.query(Invoice).filter(Invoice.document_id == doc_id).all()
+    if invoices:
+        inv_ids = [i.id for i in invoices]
+        corrections = db.query(ManualCorrection).filter(
+            ManualCorrection.invoice_id.in_(inv_ids)).all()
+        snapshot = {
+            "archived_invoices": [{
+                "id": i.id, "invoice_number": i.invoice_number, "invoice_date": i.invoice_date,
+                "supplier_name": i.supplier_name, "subtotal": str(i.subtotal) if i.subtotal is not None else None,
+                "tax": str(i.tax) if i.tax is not None else None,
+                "total": str(i.total) if i.total is not None else None, "currency": i.currency,
+                "validation_status": i.validation_status, "duplicate_status": i.duplicate_status,
+            } for i in invoices],
+            "archived_corrections": [{
+                "invoice_id": c.invoice_id, "field": c.field, "original_value": c.original_value,
+                "corrected_value": c.corrected_value, "corrected_by": c.corrected_by,
+                "note": c.note, "created_at": c.created_at.isoformat() if c.created_at else None,
+            } for c in corrections],
+        }
+        _history(db, doc_id, job_id, "artifacts_archived", snapshot)
+        db.query(ValidationError).filter(ValidationError.invoice_id.in_(inv_ids)).delete(
+            synchronize_session=False)
+        db.query(ManualCorrection).filter(ManualCorrection.invoice_id.in_(inv_ids)).delete(
+            synchronize_session=False)
+        db.query(InvoiceLineItem).filter(InvoiceLineItem.invoice_id.in_(inv_ids)).delete(
+            synchronize_session=False)
+        db.query(CrossVerification).filter(or_(CrossVerification.invoice_a_id.in_(inv_ids),
+                                               CrossVerification.invoice_b_id.in_(inv_ids))).delete(
+            synchronize_session=False)
+        db.query(Invoice).filter(Invoice.id.in_(inv_ids)).delete(synchronize_session=False)
+    db.query(ValidationError).filter(ValidationError.document_id == doc_id).delete(
+        synchronize_session=False)
+    db.query(DocumentPage).filter(DocumentPage.document_id == doc_id).delete(synchronize_session=False)
+    db.query(DocumentChunk).filter(DocumentChunk.document_id == doc_id).delete(synchronize_session=False)
+    db.flush()
 
 
 def _persist_invoice(db, doc: Document, inv: ExtractedInvoice, provider: str,
@@ -63,17 +115,23 @@ def run_document_job(db: Session, job_id: str, document_id: str, file_path: str)
     if not doc or not job:
         return
     start = time.time()
+    deadline = start + settings.job_timeout_seconds
     job.status = JobStatus.processing
     job.started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
     doc.status = DocStatus.processing
+    doc.error_message = None
     _history(db, doc.id, job.id, "processing_started")
+    # idempotent reprocessing: archive + clear any previous derived rows
+    _archive_and_reset_artifacts(db, doc.id, job.id)
     db.commit()
     try:
         path = Path(file_path)
         processor, ftype = get_processor(path)
         if processor is None:
             raise ValueError(f"Unsupported file type: {path.suffix}")
-        unified = processor.process(path, doc.id, doc.original_filename)
+        if time.time() > deadline:
+            raise ProcessingTimeout(f"Job exceeded {settings.job_timeout_seconds}s before processing")
+        unified = processor.process(path, doc.id, doc.original_filename, deadline=deadline)
         if unified.status == "failed" and not unified.pages:
             raise RuntimeError("; ".join(unified.warnings) or "Document processing failed")
         doc.file_type = ftype
@@ -88,10 +146,14 @@ def run_document_job(db: Session, job_id: str, document_id: str, file_path: str)
                                 sheet_name=p.sheet_name, text=p.text, tables=p.tables, rows=p.rows,
                                 extraction_method=p.extraction_method, metadata_json=p.metadata))
         # ---- extraction ----
-        existing_invoices = db.query(Invoice).filter(Invoice.id != None).all()  # noqa: E711
+        # previous rows for this document were removed above, so only other documents' invoices
+        # participate in duplicate detection (plus rows from this run, appended below).
+        existing_invoices = db.query(Invoice).filter(Invoice.document_id != doc.id).all()
         existing = [ExtractedInvoice(invoice_number=i.invoice_number, supplier_name=i.supplier_name,
                                      invoice_date=i.invoice_date, total=i.total)
                     for i in existing_invoices]
+        if time.time() > deadline:
+            raise ProcessingTimeout(f"Job exceeded {settings.job_timeout_seconds}s during extraction")
         extracted: list[tuple[ExtractedInvoice, str]] = []
         classify = unified.metadata.get("sheet_count", 0) > 0 or ftype in ("excel", "csv")
         if classify:

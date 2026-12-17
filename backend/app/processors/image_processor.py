@@ -4,7 +4,7 @@ from .ocr_processor import ocr_image
 
 
 class ImageProcessor:
-    def process(self, path: Path, document_id: str, filename: str) -> UnifiedDocument:
+    def process(self, path: Path, document_id: str, filename: str, deadline: float | None = None) -> UnifiedDocument:
         from PIL import Image, ImageOps
         warnings: list[str] = []
         try:

@@ -5,7 +5,11 @@ import { getInvoices } from "@/lib/api";
 import { Badge, Card, Empty, ErrorBox, Loading } from "@/components/ui";
 
 export default function ValidationCenter() {
-  const { data, isLoading, error } = useQuery({ queryKey: ["val-center"], queryFn: () => getInvoices("&manual_review=true") });
+  const { data, isLoading, error } = useQuery({
+    queryKey: ["val-center"],
+    queryFn: () => getInvoices("&manual_review=true"),
+    refetchInterval: 3000, // queue is live: newly processed invoices appear without manual refresh
+  });
   const items = data?.items || [];
   const flagged = items.filter((i: any) => i.validation_status !== "valid");
   const dups = items.filter((i: any) => i.duplicate_status !== "none");
