@@ -34,20 +34,29 @@ Alembic + Pydantic · PyMuPDF, OpenCV, Pillow, pandas-stack (openpyxl/calamine) 
 
 ## Quick start (local, no Docker)
 ```bash
-# Backend
+# 1) Backend (terminal 1, from the repository root)
 cd backend
 pip install -r requirements.txt
+alembic upgrade head                             # creates SQLite schema (backend/document_intelligence.db)
 uvicorn app.main:app --reload --port 8000        # API + http://localhost:8000/docs
 
-# Frontend (new terminal)
+# 2) Frontend (terminal 2, from the repository root)
 cd frontend
 npm install
 npm run dev                                      # http://localhost:3000
-
-# Sample data (optional, synthetic)
-python scripts/generate_sample_data.py
 ```
 Open http://localhost:3000 → Upload `sample_data/` files → watch Dashboard/Jobs → open an invoice.
+
+Run `alembic upgrade head` before the first backend start (as shown above). Starting the backend without
+migrations falls back to `Base.metadata.create_all` for local demos, but then Alembic's version table is
+absent and a later `alembic upgrade head` will see existing tables.
+
+### Regenerate sample data (optional)
+The labeled synthetic files are already committed in `sample_data/`. To regenerate them (needs the backend
+requirements installed), run from the repository root in a new terminal:
+```bash
+python scripts/generate_sample_data.py
+```
 
 ## Full stack (Docker Compose)
 ```bash
@@ -58,21 +67,26 @@ docker compose up --build
 
 ## Configuration (`.env`, see `.env.example`)
 `DATABASE_URL`, `REDIS_URL`, `WORKER_MODE=inline|celery`, `STORAGE_DIR`, `MAX_UPLOAD_MB`,
-`LLM_PROVIDER=rule_based|openai_compatible` (+`LLM_BASE_URL/MODEL/API_KEY`),
-`EMBEDDING_PROVIDER=hashing|openai_compatible`, `MONEY_TOLERANCE=0.01`, `CORS_ORIGINS`.
-No secrets are hardcoded anywhere.
+`OCR_ENABLED`, `OCR_LANG`, `LLM_PROVIDER=rule_based|openai_compatible` (+`LLM_BASE_URL/MODEL/API_KEY`),
+`EMBEDDING_PROVIDER=hashing|openai_compatible` (+`EMBEDDING_MODEL/DIM`), `MONEY_TOLERANCE`,
+`CORS_ORIGINS`, `JOB_TIMEOUT_SECONDS`. No secrets are hardcoded anywhere.
 
 ## Database
+Migrations live in `backend/alembic/versions/` (`0001_initial_schema` → `0002_validation_error_text` →
+`0003_model_indexes`):
 ```bash
-cd backend && alembic upgrade head     # initial migration (verified on SQLite; Postgres via Docker)
+cd backend && alembic upgrade head
+cd backend && alembic check          # verifies migrated schema matches SQLAlchemy metadata
 ```
-Schema + ER diagram: `docs/DATABASE_SCHEMA.md`.
+Both commands are verified on SQLite and PostgreSQL 16. Schema + ER diagram: `docs/DATABASE_SCHEMA.md`.
 
 ## Tests & evaluation
+Run from the repository root after installing backend/frontend dependencies:
 ```bash
-python -m pytest backend/tests -q          # 27 tests (see docs/TESTING_REPORT.md)
-python scripts/evaluate.py                 # measured metrics -> docs/EVALUATION_REPORT.md
-cd frontend && npx playwright install chromium && npm run test:e2e   # needs both apps running
+python -m pytest backend/tests -q          # 55 tests (see docs/TESTING_REPORT.md)
+python scripts/evaluate.py                 # measured metrics -> rewrites docs/EVALUATION_REPORT.md
+cd frontend && npm run build               # production build check
+cd frontend && npx playwright install chromium && npm run test:e2e   # 8 E2E tests; needs both apps running
 ```
 
 ## Sample usage (API)
@@ -100,4 +114,5 @@ corrections fully audit-trailed. Rate limiting/auth are deployment concerns (not
 ## Documentation index
 `docs/IMPLEMENTATION_PLAN.md` · `docs/ARCHITECTURE.md` · `docs/DATABASE_SCHEMA.md` ·
 `docs/API_DOCUMENTATION.md` · `docs/TESTING_REPORT.md` · `docs/EVALUATION_REPORT.md` ·
-`docs/AI_DISCLOSURE.md` · `docs/WALKTHROUGH_SCRIPT.md` · `docs/architecture.mmd` (+`.svg`)
+`docs/FINAL_GAP_ANALYSIS.md` · `docs/AI_DISCLOSURE.md` · [`docs/WALKTHROUGH_SCRIPT.md`](docs/WALKTHROUGH_SCRIPT.md) + [`docs/walkthrough.mp4`](docs/walkthrough.mp4) (recorded walkthrough, 6:17) ·
+`docs/SUBMISSION_CHECKLIST.md` · `docs/architecture.mmd` (+`.svg`)

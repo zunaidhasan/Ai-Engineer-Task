@@ -23,7 +23,7 @@ flowchart LR
     end
     subgraph Infra["Infrastructure"]
         REDIS["Redis + Celery worker<br/>(inline mode locally)"]
-        PG[("PostgreSQL + pgvector<br/>(SQLite locally)")]
+        PG[("PostgreSQL 16 (pgvector image)<br/>10 tables · JSON embeddings<br/>SQLite locally")]
         CHUNK["Document chunks + embeddings<br/>keyword + semantic search"]
     end
 
@@ -36,7 +36,7 @@ flowchart LR
     PIPE --> EMB
     LLM --> VAL
     VAL --> XV
-    PIPE -->|dispatch (celery or inline BackgroundTasks)| REDIS
+    PIPE -->|"dispatch (celery or inline BackgroundTasks)"| REDIS
     REDIS -.->|same run_document_job| PIPE
     PIPE --> PG
     PIPE --> CHUNK --> PG

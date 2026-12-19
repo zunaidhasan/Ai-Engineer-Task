@@ -1,0 +1,1 @@
+This is not a real invoice; used to demonstrate per-file rejection.

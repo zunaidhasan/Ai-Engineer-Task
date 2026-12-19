@@ -68,9 +68,13 @@ def validate_upload_meta(filename: str, content_type: str | None) -> list[str]:
 
 def validate_magic(filename: str, head: bytes) -> list[str]:
     ext = Path(filename).suffix.lower()
-    if ext in MAGIC and len(head) >= 4 and not head.startswith(MAGIC[ext]) and not (
-        ext in (".tif", ".tiff") and head.startswith(b"MM\x00*")):
-        return [f"File content does not match {ext} format (magic-byte check failed)"]
+    if ext in MAGIC:
+        expected = MAGIC[ext]
+        is_tiff_be = ext in (".tif", ".tiff") and head.startswith(b"MM\x00*")
+        if not head.startswith(expected) and not is_tiff_be:
+            return [f"File content does not match {ext} format (magic-byte check failed)"]
+    elif ext == ".csv" and b"\x00" in head:
+        return ["File content appears to be binary, not valid CSV text"]
     return []
 
 

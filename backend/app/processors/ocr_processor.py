@@ -66,8 +66,10 @@ def preprocess_image(pil_image, binary: bool = True):
         return pil_image.convert("L")
 
 
-def ocr_image(pil_image, lang: str = "eng") -> tuple[str, str, list[str]]:
+def ocr_image(pil_image, lang: str | None = None) -> tuple[str, str, list[str]]:
     """Returns (text, method, warnings)."""
+    from ..core.config import get_settings
+    lang = lang or get_settings().ocr_lang
     warnings: list[str] = []
     ok, engine = ocr_available()
     if not ok:

@@ -12,3 +12,7 @@ sample_data/_tmp*
 .DS_Store
 .idea/
 .vscode/
+# local agent/tooling artifacts (not deliverables)
+.agents/
+design-plans/
+skills-lock.json

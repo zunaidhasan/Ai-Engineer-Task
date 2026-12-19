@@ -61,20 +61,31 @@ real measured metrics in `docs/EVALUATION_REPORT.md`. Frontend verified by produ
 Playwright spec (`frontend/tests/workflow.spec.ts`); browser run reported honestly.
 
 ## 5b. Post-QA independent audit
-See `docs/FINAL_GAP_ANALYSIS.md` (reviewer methodology, severity, evidence). Status:
-- **Fixed + regression-tested:** C1 (retry idempotency), H1 (no false match on empty pair),
-  H2 (streaming bounded upload + batch cap), H3 (delete cleans dependents + FK pragma),
-  H4 (SQL-level amount/date/supplier filters on invoices + search), H5 (Document screen Extraction/
-  Validation columns), H6 (correction validation + no-op-free audit), plus M1/M2/M5/M6/M8/M9/M11,
-  L1/L5 and live-polling Validation Center.
-- **Known limitations (documented in FINAL_GAP_ANALYSIS.md):** M3 no auth/rate limiting, M4 no
-  response models, M7 merged-cell back-fill, M10 e2e breadth, L2/L3/L4/L6/L7.
-- **Measured after fixes:** pytest **44 passed**; Playwright **5 passed** (restarted production
-  build); `npm run build` ✓; live API health ✓.
+See `docs/FINAL_GAP_ANALYSIS.md` (reviewer methodology, severity, evidence).
+- **Pass 1 (`f93906c`, retained + regression-tested):** retry idempotency, `no_comparable_data` on empty verification pairs, streaming bounded upload + 50-file batch cap, delete cleanup + FK pragma, SQL-level search/invoice filters, document-level Extraction/Validation columns, changed-only correction audit + 422 validation, inline timeouts, `OCR_ENABLED`, `selectinload`, Jobs status filter, upload progress bar, security headers, `GET /documents/{id}/history`, `lifespan`.
+- **Pass 2 (current full-repo QA audit, fixed + regression-tested):**
+  - **C1**: Excel `datetime`/`date` JSON serialization + `.xls` `_clean()` + `normalize_date` timestamp handling + `db.rollback()` on pipeline exceptions so jobs never stick in `processing`.
+  - **C2**: Line-item editing by `id` (updates existing row, logs full snapshot, no duplicates), `correct_invoice` & `/validation/run` preserve/re-evaluate duplicate detection and sync `invoice_number_normalized` / `requires_manual_review`.
+  - **C3**: Fixed Playwright strict-mode locator regression (`Queued`) and expanded E2E suite.
+  - **H1**: Fixed `validate_magic` length-bypass on tiny malformed files and added NUL-byte rejection for `.csv` uploads.
+  - **H2**: Fixed cross-verification multi-row candidate pairing (`score_candidate`), 404 check on missing `document_b_id`, `invoice_number_a/b` population on `GET /verification/results`, and live polling on `/verification`.
+  - **H3**: Wired all backend search filters (`supplier`, `file_type`, `status`, `date_from/to`, `min/max_total`) into `/search`, connected `getDocHistory`/`retryJob`/`deleteDoc` on `/documents/[id]`, added pagination + extra filters on `/documents` & `/invoices`, correction `note` input on `/invoices/[id]`, and document filename display on `/jobs`.
+  - **H4**: Set `native_enum=False` on SQLAlchemy `Enum` columns to match Alembic `0001_initial_schema.py` on PostgreSQL, and forwarded LLM/embedding/OCR/tolerance env vars to the Celery `worker` service in `docker-compose.yml`.
+  - **M1/M2/M8**: Wired `OCR_LANG` default, per-frame TIFF deadline, `_llm_extract` `user`/`system` prompt separation + JSON fence stripping, and descending correction history order.
+- **Remaining known limitations (documented in `FINAL_GAP_ANALYSIS.md`):** no auth/rate limiting, untyped dict responses, merged Excel non-anchor cells blank, unused `table_extraction`/`document_classification` prompt templates, JSON-vector cosine search instead of pgvector ANN, scripted-only walkthrough video, no `pytest-cov`, light theme only.
+- **Measured after Pass 2 fixes (historical):** `pytest` **52 passed**; Playwright **8 passed**; `npm run build` ✓ (13 routes); `scripts/evaluate.py` ✓.
+
+- **Final clean-room audit (2026-12-18):** `pytest` **55 passed** (54.11s); Playwright **8 passed**
+  (26.2s) against clean `npm run dev`; `npm run build` exit 0 (13 build entries); `scripts/evaluate.py`
+  exit 0 (8/8 docs, 48/48 fields, 6/6 invoices, 2/2 OCR, avg 2.00s/doc); fresh SQLite and PostgreSQL
+  16.4 migration roundtrip/check exit 0 (18 indexes); PostgreSQL upload smoke and Redis+Celery
+  transport smoke completed; README clean-install flow, Mermaid/SVG diagrams, API route list, and
+  `docker-compose.yml` static checks verified. Details: `docs/TESTING_REPORT.md` and
+  `docs/SUBMISSION_CHECKLIST.md`.
 
 ## 6. Deliverables checklist
 README ✓ · docs/architecture.mmd + architecture.svg ✓ · docs/DATABASE_SCHEMA.md + Alembic
 migration ✓ · docker-compose.yml ✓ · docs/API_DOCUMENTATION.md ✓ · docs/TESTING_REPORT.md ✓ ·
 docs/EVALUATION_REPORT.md (measured) ✓ · docs/FINAL_GAP_ANALYSIS.md ✓ · docs/AI_DISCLOSURE.md +
-extraction/prompts/ ✓ · docs/WALKTHROUGH_SCRIPT.md (script; video NOT recorded — manual step) ✓ ·
+extraction/prompts/ ✓ · docs/WALKTHROUGH_SCRIPT.md (script only; video NOT recorded - INCOMPLETE) + docs/SUBMISSION_CHECKLIST.md ✓ ·
 .env.example ✓ · .gitignore ✓

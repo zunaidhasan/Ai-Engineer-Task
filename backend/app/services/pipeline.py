@@ -6,6 +6,7 @@ processing_history and then replaced, so a retry never duplicates invoices/pages
 """
 import time
 import traceback
+from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 
@@ -117,7 +118,7 @@ def run_document_job(db: Session, job_id: str, document_id: str, file_path: str)
     start = time.time()
     deadline = start + settings.job_timeout_seconds
     job.status = JobStatus.processing
-    job.started_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
+    job.started_at = datetime.now(timezone.utc)
     doc.status = DocStatus.processing
     doc.error_message = None
     _history(db, doc.id, job.id, "processing_started")
@@ -201,12 +202,41 @@ def run_document_job(db: Session, job_id: str, document_id: str, file_path: str)
                  {"pages": len(unified.pages), "invoices": len(extracted), "warnings": unified.warnings})
     except Exception as e:
         traceback.print_exc()
-        doc.status = DocStatus.failed
-        doc.error_message = str(e)
-        job.status = JobStatus.failed
-        job.error_message = str(e)
-        _history(db, doc.id, job.id, "processing_failed", {"error": str(e)})
+        db.rollback()
+        doc = db.get(Document, document_id)
+        job = db.get(ProcessingJob, job_id)
+        if doc:
+            doc.status = DocStatus.failed
+            doc.error_message = str(e)
+        if job:
+            job.status = JobStatus.failed
+            job.error_message = str(e)
+        if doc and job:
+            _history(db, doc.id, job.id, "processing_failed", {"error": str(e)})
     finally:
-        job.duration_seconds = round(time.time() - start, 3)
-        job.finished_at = __import__("datetime").datetime.now(__import__("datetime").timezone.utc)
-        db.commit()
+        if job:
+            job.duration_seconds = round(time.time() - start, 3)
+            job.finished_at = datetime.now(timezone.utc)
+        try:
+            db.commit()
+        except Exception as commit_err:
+            # A failed final commit must never leave the job/document stuck in "processing".
+            traceback.print_exc()
+            db.rollback()
+            try:
+                failed_doc = db.get(Document, document_id) if document_id else None
+                failed_job = db.get(ProcessingJob, job_id) if job_id else None
+                reason = f"Failed to persist processing results: {commit_err}"
+                if failed_doc:
+                    failed_doc.status = DocStatus.failed
+                    failed_doc.error_message = reason
+                if failed_job:
+                    failed_job.status = JobStatus.failed
+                    failed_job.error_message = reason
+                    failed_job.finished_at = datetime.now(timezone.utc)
+                if failed_doc and failed_job:
+                    _history(db, failed_doc.id, failed_job.id, "processing_failed", {"error": reason})
+                db.commit()
+            except Exception:
+                db.rollback()
+                traceback.print_exc()

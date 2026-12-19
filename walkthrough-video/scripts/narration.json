@@ -1,0 +1,72 @@
+{
+  "voice": "Microsoft Zira Desktop",
+  "rate": 0,
+  "chapters": [
+    {
+      "id": "intro",
+      "title": "DocIntel",
+      "subtitle": "AI Document Intelligence — Recorded Walkthrough",
+      "narration": "Walkthrough of an A I document intelligence system: P D F and image O C R, spreadsheet parsing, invoice extraction, deterministic validation, cross-document verification, human corrections, and search. All footage and numbers in this video come from a fresh local run of the current application."
+    },
+    {
+      "id": "overview",
+      "title": "Overview",
+      "subtitle": "Live dashboard from a fresh batch",
+      "narration": "The dashboard summarizes the freshly processed batch: eight documents completed with a one hundred percent success rate, ten extracted invoices, seven open validation issues, and six confirmed duplicate invoices. Processing activity shows today's eight jobs, and the breakdown covers five P D Fs, one image, one Excel workbook, and one C S V register. Every tile and chart is computed from the live database."
+    },
+    {
+      "id": "upload",
+      "title": "Upload",
+      "subtitle": "Batch validation — one bad file never blocks the batch",
+      "narration": "On the Upload page, nine synthetic files are selected, including digital and scanned P D Fs, an image invoice, an Excel register, a C S V register, and a deliberately corrupt text file. One batch request returns eight accepted files and one rejected file: corrupt invoice dot t x t is refused because its extension is unsupported, while the valid files are queued in the background. One bad file never blocks the batch."
+    },
+    {
+      "id": "processing",
+      "title": "Processing",
+      "subtitle": "Background jobs, OCR, and per-document extraction",
+      "narration": "The Documents page shows all eight accepted files completed and extracted, with validation and invoice counts per document. Job Monitoring records each background attempt and its duration, from milliseconds for C S V to about seven seconds for the scanned P D F. Opening invoice 0 0 2 scanned dot P D F shows the O C R path: page one is labelled O C R RapidOCR, with the extracted text and the completed job. Failed files would be isolated per document."
+    },
+    {
+      "id": "invoice",
+      "title": "Invoice Intelligence",
+      "subtitle": "Structured fields, line items, confidence, and source references",
+      "narration": "Opening invoice 0 0 1 digital dot P D F shows the invoice detail: invoice number I N V twenty twenty-five zero zero one, date, supplier Acme Supplies, customer Globex, subtotal one thousand, tax one hundred, total eleven hundred, and currency U S D, each with its confidence score. Two line items are listed. Source references record the page and extraction method for every field, and original raw values are kept untouched. Missing values are shown as missing, never invented."
+    },
+    {
+      "id": "validation",
+      "title": "Validation Center",
+      "subtitle": "Deterministic decimal rules and manual review queue",
+      "narration": "Validation uses deterministic decimal rules and runs after every extraction or correction. Invoice 0 0 4 is flagged invalid: its subtotal is two hundred, tax is missing, and the extracted total of nine hundred ninety-nine fails the arithmetic rule which expects two hundred. The Validation Center lists seven invoices awaiting review, including confirmed duplicates, and invoice 0 0 4 appears with its missing tax field marked. Manual Review shows the same live queue."
+    },
+    {
+      "id": "verification",
+      "title": "Cross-Verification",
+      "subtitle": "Field-level comparisons between a PDF and a register",
+      "narration": "Cross-verification compares a P D F against a register or another processed document. For invoice 0 0 1 digital dot P D F, running verification against financial register dot x l s x produces a full match with score one: invoice number, supplier, date, and total all agree. Running invoice 0 0 4 against the same register selects its best candidate, I N V twenty twenty-five zero zero one, and returns partial: supplier, date, customer, subtotal, and total mismatch, with the total difference shown as minus one hundred one, and tax marked missing on one side. The evaluation checks both the register's eleven hundred row, which matches, and its eleven fifty row, which is flagged as a total mismatch."
+    },
+    {
+      "id": "correction",
+      "title": "Manual Correction",
+      "subtitle": "Original values preserved in correction history; validation reruns",
+      "narration": "Invoice 0 0 4 is opened for manual correction. The review buttons expose editable fields, with changes recorded in the correction history. The reviewer enters tax of twenty and total of two hundred twenty, then saves. Validation reruns automatically and the invoice becomes valid with no validation issues. The history preserves the originals: total nine hundred ninety-nine changed to two hundred twenty, and tax null changed to twenty, both attributed to u i reviewer with a note."
+    },
+    {
+      "id": "search",
+      "title": "Search",
+      "subtitle": "Keyword matching and semantic similarity",
+      "narration": "Search offers keyword and semantic modes. A keyword search for Acme returns three documents with highlighted snippets, including the register and both copies of invoice 0 0 1. Semantic search for supplier payments returns ten ranked chunks by embedding similarity; if embeddings were unavailable, semantic search falls back to keyword search."
+    },
+    {
+      "id": "api",
+      "title": "API & Quality",
+      "subtitle": "OpenAPI docs, clean-room tests, and measured evaluation",
+      "narration": "The FastAPI backend exposes its OpenAPI documentation at slash docs, covering documents, invoices, validation, verification, and search. In a clean-room installation, the backend test suite passes fifty-five tests in about forty-one seconds, and the browser end-to-end suite passes eight tests. The evaluation script reports eight of eight documents processed, forty-eight of forty-eight fields correct, six of six invoices exact, O C R two of two, register rows three of three, and validation and cross-verification checks two of two, with an average of two seconds per document."
+    },
+    {
+      "id": "closing",
+      "title": "Scope & Limitations",
+      "subtitle": "What was measured — and what was not",
+      "narration": "The report labels what was not measured: the deterministic rule-based extractor was measured, not an L L M provider; RapidOCR was measured, not Tesseract; there was no one-thousand-page load test; and the sample invoices are synthetic. The architecture separates A P I, document processing, extraction, deterministic validation, cross-verification, and the database. Screenshots and footage in this video were captured from the running application, not mocked."
+    }
+  ]
+}

@@ -1,0 +1,456 @@
+{
+  "capturedAt": "2026-12-18T14:40:33.210Z",
+  "frontendBase": "http://localhost:3010",
+  "backendBase": "http://localhost:8010",
+  "stats": {
+    "total_documents": 8,
+    "processed_documents": 8,
+    "pending_documents": 0,
+    "failed_documents": 0,
+    "extracted_invoices": 10,
+    "validation_issues": 7,
+    "duplicate_invoices": 6,
+    "success_rate": 100,
+    "recent_uploads": [
+      {
+        "id": "88771380-55ab-4ce2-8f09-60c4cd453d54",
+        "original_filename": "financial_register.csv",
+        "file_type": "csv",
+        "file_extension": ".csv",
+        "mime_type": "text/csv",
+        "file_size": 152,
+        "sha256": "cf1a1d2a3e4e6c3cda6ec05e32a75854eabad2f3956226293c9ed7f97b6a2fb3",
+        "status": "completed",
+        "page_count": 0,
+        "sheet_count": 0,
+        "document_class": "invoice_register",
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:26.050675",
+        "updated_at": "2026-12-18T14:39:41.393103",
+        "invoice_count": 1
+      },
+      {
+        "id": "c77bce0f-7430-420e-a6a3-b55e583945b2",
+        "original_filename": "financial_register.xlsx",
+        "file_type": "excel",
+        "file_extension": ".xlsx",
+        "mime_type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "file_size": 5667,
+        "sha256": "99c683a948f16a2032ccbdddf57fbea3e8a3819270db1ea158026f65398a6c96",
+        "status": "completed",
+        "page_count": 0,
+        "sheet_count": 2,
+        "document_class": "invoice_register",
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "invalid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:26.038559",
+        "updated_at": "2026-12-18T14:39:41.372270",
+        "invoice_count": 3
+      },
+      {
+        "id": "b1640364-7d0b-45b6-8496-d4d3e7dac2d0",
+        "original_filename": "invoice_001_duplicate.pdf",
+        "file_type": "pdf",
+        "file_extension": ".pdf",
+        "mime_type": "application/pdf",
+        "file_size": 2561,
+        "sha256": "5fd3e6222e4a392579181a5ce3ddd4f97ca399db39f7bbbb45bfd981e34b7bbb",
+        "status": "completed",
+        "page_count": 1,
+        "sheet_count": 0,
+        "document_class": null,
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:26.026037",
+        "updated_at": "2026-12-18T14:39:40.873555",
+        "invoice_count": 1
+      },
+      {
+        "id": "ec586c0a-c6a8-4502-be34-b0b8b23df2be",
+        "original_filename": "invoice_004_missing_and_wrong_total.pdf",
+        "file_type": "pdf",
+        "file_extension": ".pdf",
+        "mime_type": "application/pdf",
+        "file_size": 2176,
+        "sha256": "4996a67c2fb73706fe7bf1c8ada537ba88ded353ed49dd6e79496a9b7a337733",
+        "status": "completed",
+        "page_count": 1,
+        "sheet_count": 0,
+        "document_class": null,
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:26.011283",
+        "updated_at": "2026-12-18T14:39:40.526068",
+        "invoice_count": 1
+      },
+      {
+        "id": "df72b407-c1fe-42ba-9ee5-62c630a3c493",
+        "original_filename": "invoice_003_multipage.pdf",
+        "file_type": "pdf",
+        "file_extension": ".pdf",
+        "mime_type": "application/pdf",
+        "file_size": 3028,
+        "sha256": "1889a6f9df0d0db5b534f2d050f41ccb1076c805052c394fee81e54e87406238",
+        "status": "completed",
+        "page_count": 2,
+        "sheet_count": 0,
+        "document_class": null,
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:25.997641",
+        "updated_at": "2026-12-18T14:39:40.153011",
+        "invoice_count": 1
+      },
+      {
+        "id": "e57b7b83-3e92-4322-aa31-a65c1451b61b",
+        "original_filename": "invoice_002_image.png",
+        "file_type": "image",
+        "file_extension": ".png",
+        "mime_type": "image/png",
+        "file_size": 57361,
+        "sha256": "326acd52e9c961aa0de0f8597a4341061ebe83f9b4a15a82a56fe321988dc2e0",
+        "status": "completed",
+        "page_count": 1,
+        "sheet_count": 0,
+        "document_class": null,
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:25.985257",
+        "updated_at": "2026-12-18T14:39:39.341472",
+        "invoice_count": 1
+      },
+      {
+        "id": "08ce720d-df08-46d2-beb1-ac1689849437",
+        "original_filename": "invoice_002_scanned.pdf",
+        "file_type": "pdf",
+        "file_extension": ".pdf",
+        "mime_type": "application/pdf",
+        "file_size": 7353576,
+        "sha256": "38a95ec96b0c3d81fccb906110d6f9362f434fd73bacdb7ea59811231242c6f4",
+        "status": "completed",
+        "page_count": 1,
+        "sheet_count": 0,
+        "document_class": null,
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:25.967768",
+        "updated_at": "2026-12-18T14:39:35.304176",
+        "invoice_count": 1
+      },
+      {
+        "id": "67321857-aef6-48f5-bebb-92c801b963ca",
+        "original_filename": "invoice_001_digital.pdf",
+        "file_type": "pdf",
+        "file_extension": ".pdf",
+        "mime_type": "application/pdf",
+        "file_size": 2561,
+        "sha256": "921e9c427f0daac3d9a08c53ae0abdfd5caedd4c30270b42b3acd17b8a3e6a80",
+        "status": "completed",
+        "page_count": 1,
+        "sheet_count": 0,
+        "document_class": null,
+        "warnings": [],
+        "extraction_status": "extracted",
+        "validation_status": "valid",
+        "error_message": null,
+        "created_at": "2026-12-18T14:39:25.356764",
+        "updated_at": "2026-12-18T14:39:27.961569",
+        "invoice_count": 1
+      }
+    ],
+    "recent_alerts": [
+      {
+        "id": "c49b0552-4ee8-4aaa-87f7-e02be6b75e7c",
+        "invoice_id": "da116843-bb9a-4008-a658-8696183bbfa0",
+        "rule": "duplicate",
+        "field": "invoice_number",
+        "severity": "error",
+        "message": "Duplicate status=confirmed: [{'invoice_number': 'INV-2025-002', 'supplier_name': 'Beta Trading GmbH', 'invoice_date': '2025-02-01', 'total': '892.50', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}, {'invoice_number': 'INV-2025-002', 'supplier_name': 'Beta Trading GmbH', 'invoice_date': '2025-02-01', 'total': '892.50', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}]"
+      },
+      {
+        "id": "349f5892-1078-4b2d-a824-36148dec9902",
+        "invoice_id": "9ac0047e-36b5-4cec-88d7-4954ca9c5977",
+        "rule": "duplicate",
+        "field": "invoice_number",
+        "severity": "error",
+        "message": "Duplicate status=confirmed: [{'invoice_number': 'INV-2025-003', 'supplier_name': 'Gamma Logistics', 'invoice_date': '2025-03-10', 'total': '1540.00', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}]"
+      },
+      {
+        "id": "4dafc42d-d3ad-4ca3-8ad7-81193d119e92",
+        "invoice_id": "edcd3ab6-3228-48ef-87bc-bbb3f41ec827",
+        "rule": "duplicate",
+        "field": "invoice_number",
+        "severity": "error",
+        "message": "Duplicate status=confirmed: [{'invoice_number': 'INV-2025-001', 'supplier_name': 'Acme Supplies Ltd', 'invoice_date': '2025-01-15', 'total': '1100.00', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}, {'invoice_number': 'INV-2025-001', 'supplier_name': 'Acme Supplies Ltd', 'invoice_date': '2025-01-15', 'total': '1100.00', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}, {'invoice_number': 'INV-2025-001', 'supplier_name': 'Acme Supplies Ltd', 'invoice_date': '2025-01-15', 'total': '1100', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}]"
+      },
+      {
+        "id": "04052aa3-a95d-4420-8e0f-83d2035a6f86",
+        "invoice_id": "edcd3ab6-3228-48ef-87bc-bbb3f41ec827",
+        "rule": "total_arithmetic",
+        "field": "total",
+        "severity": "error",
+        "message": "subtotal+tax=1100 != total=1150"
+      },
+      {
+        "id": "ad90c07c-e4c2-4b45-9491-b832a6d7b330",
+        "invoice_id": "027bc3d6-c3a4-47dc-9b47-ce53ff03801d",
+        "rule": "duplicate",
+        "field": "invoice_number",
+        "severity": "error",
+        "message": "Duplicate status=confirmed: [{'invoice_number': 'INV-2025-001', 'supplier_name': 'Acme Supplies Ltd', 'invoice_date': '2025-01-15', 'total': '1100.00', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}, {'invoice_number': 'INV-2025-001', 'supplier_name': 'Acme Supplies Ltd', 'invoice_date': '2025-01-15', 'total': '1100.00', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}]"
+      },
+      {
+        "id": "3ba0830d-da0d-4deb-8f5d-4bcb062ff710",
+        "invoice_id": "142a1ba0-107a-4f89-8248-639a6f064634",
+        "rule": "duplicate",
+        "field": "invoice_number",
+        "severity": "error",
+        "message": "Duplicate status=confirmed: [{'invoice_number': 'INV-2025-001', 'supplier_name': 'Acme Supplies Ltd', 'invoice_date': '2025-01-15', 'total': '1100.00', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}]"
+      },
+      {
+        "id": "66370e54-97a4-49c0-b241-7847b6ef8aec",
+        "invoice_id": "f2851cd4-71e3-4bf8-8282-5887b70c2f02",
+        "rule": "duplicate",
+        "field": "invoice_number",
+        "severity": "error",
+        "message": "Duplicate status=confirmed: [{'invoice_number': 'INV-2025-002', 'supplier_name': 'Beta Trading GmbH', 'invoice_date': '2025-02-01', 'total': '892.50', 'status': 'confirmed', 'basis': 'normalized invoice_number + supplier'}]"
+      }
+    ],
+    "activity": [
+      {
+        "date": "2026-12-18",
+        "jobs": 8
+      }
+    ],
+    "by_type": [
+      {
+        "type": "csv",
+        "count": 1
+      },
+      {
+        "type": "excel",
+        "count": 1
+      },
+      {
+        "type": "image",
+        "count": 1
+      },
+      {
+        "type": "pdf",
+        "count": 5
+      }
+    ]
+  },
+  "documentCount": 8,
+  "invoicesTotal": 10,
+  "verificationSummary": {
+    "id": "a91f5945-a44d-4a29-9c43-7100f1910e42",
+    "document_a_id": "ec586c0a-c6a8-4502-be34-b0b8b23df2be",
+    "invoice_a_id": "6ac35c2d-ae55-4f92-8769-2ec4542de1f8",
+    "document_b_id": "c77bce0f-7430-420e-a6a3-b55e583945b2",
+    "invoice_b_id": "027bc3d6-c3a4-47dc-9b47-ce53ff03801d",
+    "invoice_number_a": "INV-2025-004",
+    "invoice_number_b": "INV-2025-001",
+    "verification_status": "partial",
+    "match_score": 0,
+    "match_basis": "explicit document pair selected by user",
+    "field_comparisons": [
+      {
+        "field": "invoice_number",
+        "value_a": "INV-2025-004",
+        "value_b": "INV-2025-001",
+        "difference": null,
+        "status": "mismatch"
+      },
+      {
+        "field": "supplier_name",
+        "value_a": "Delta Office Supplies",
+        "value_b": "Acme Supplies Ltd",
+        "difference": null,
+        "status": "mismatch"
+      },
+      {
+        "field": "invoice_date",
+        "value_a": "2025-04-05",
+        "value_b": "2025-01-15",
+        "difference": null,
+        "status": "mismatch"
+      },
+      {
+        "field": "customer_name",
+        "value_a": "Hooli",
+        "value_b": "Globex Corporation",
+        "difference": null,
+        "status": "mismatch"
+      },
+      {
+        "field": "currency",
+        "value_a": "USD",
+        "value_b": "USD",
+        "difference": null,
+        "status": "match"
+      },
+      {
+        "field": "subtotal",
+        "value_a": "200.00",
+        "value_b": "1000.00",
+        "difference": "-800.00",
+        "status": "mismatch"
+      },
+      {
+        "field": "tax",
+        "value_a": null,
+        "value_b": "100.00",
+        "difference": null,
+        "status": "missing_one"
+      },
+      {
+        "field": "total",
+        "value_a": "999.00",
+        "value_b": "1100.00",
+        "difference": "-101.00",
+        "status": "mismatch"
+      }
+    ],
+    "requires_manual_review": true,
+    "created_at": "2026-12-18T14:40:04.028831"
+  },
+  "invoice1": {
+    "invoice_number": "INV-2025-001",
+    "supplier_name": "Acme Supplies Ltd",
+    "total": "1100.00",
+    "validation_status": "valid",
+    "line_items": 2
+  },
+  "invoice4": {
+    "invoice_number": "INV-2025-004",
+    "total": "220.00",
+    "tax": "20.00",
+    "validation_status": "valid",
+    "missing_fields": [],
+    "requires_manual_review": false,
+    "corrections": [
+      {
+        "field": "total",
+        "original_value": "999.00",
+        "corrected_value": "220.00",
+        "corrected_by": "ui-reviewer",
+        "note": "Missing tax added (20.00) and total corrected to 220.00 after review."
+      },
+      {
+        "field": "tax",
+        "original_value": null,
+        "corrected_value": "20.00",
+        "corrected_by": "ui-reviewer",
+        "note": "Missing tax added (20.00) and total corrected to 220.00 after review."
+      }
+    ]
+  },
+  "timeline": {
+    "upload_flow": [
+      {
+        "t": 2.05,
+        "label": "upload page loaded"
+      },
+      {
+        "t": 3.39,
+        "label": "files selected (9)"
+      },
+      {
+        "t": 3.53,
+        "label": "upload clicked"
+      },
+      {
+        "t": 6.91,
+        "label": "batch results shown"
+      },
+      {
+        "t": 8.42,
+        "label": "results list scrolled"
+      }
+    ],
+    "processing_flow": [
+      {
+        "t": 2.49,
+        "label": "documents list"
+      },
+      {
+        "t": 5.05,
+        "label": "jobs table"
+      },
+      {
+        "t": 7.1,
+        "label": "scanned document detail top"
+      },
+      {
+        "t": 8.7,
+        "label": "scanned document extraction section"
+      }
+    ],
+    "verification_flow": [
+      {
+        "t": 2.21,
+        "label": "documents selected"
+      },
+      {
+        "t": 2.34,
+        "label": "run clicked (invoice 001 vs register)"
+      },
+      {
+        "t": 4.23,
+        "label": "verification match shown"
+      },
+      {
+        "t": 4.36,
+        "label": "run clicked (invoice 004 vs register)"
+      },
+      {
+        "t": 7.28,
+        "label": "mismatch table shown"
+      }
+    ],
+    "correction_flow": [
+      {
+        "t": 2.03,
+        "label": "invoice 004 initial state"
+      },
+      {
+        "t": 4.21,
+        "label": "correction values entered"
+      },
+      {
+        "t": 5.99,
+        "label": "correction saved"
+      },
+      {
+        "t": 8.07,
+        "label": "correction history visible"
+      }
+    ],
+    "search_flow": [
+      {
+        "t": 4.37,
+        "label": "keyword search results"
+      },
+      {
+        "t": 7.44,
+        "label": "semantic search results"
+      }
+    ]
+  }
+}

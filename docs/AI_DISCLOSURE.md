@@ -3,9 +3,12 @@
 ## AI-assisted development
 This submission was developed with an AI coding assistant (OpenCode / Muse-class model)
 acting as engineer: code generation, iterative debugging, test execution, and documentation drafting.
-All code was executed and verified locally (backend tests, frontend build, migrations, evaluation run);
+All code was executed and verified locally (clean-room dependency install, backend tests, frontend build,
+Playwright E2E, SQLite+PostgreSQL migrations, Redis/Celery transport, evaluation run);
 results reported are measured outputs of those runs, including failures that were found and fixed
-(e.g., OCR line-ordering, money-regex currency codes, semantic-search import).
+(e.g., OCR line-ordering, money-regex currency codes, semantic-search import; final audit:
+invalid/conflicting dependency pins, SQLite-incompatible `ALTER COLUMN`, missing index migration,
+Mermaid/SVG escaping).
 
 ## AI in the product
 - **Extraction provider abstraction** (`backend/app/extraction/provider.py`):

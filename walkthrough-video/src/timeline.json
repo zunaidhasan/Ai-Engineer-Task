@@ -1,0 +1,458 @@
+{
+  "generatedAt": "2026-12-18T14:47:41.610Z",
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "fadeFrames": 12,
+  "leadFrames": 22,
+  "tailFrames": 38,
+  "totalFrames": 11304,
+  "totalSeconds": 376.8,
+  "chapters": [
+    {
+      "id": "intro",
+      "title": "DocIntel",
+      "subtitle": "AI Document Intelligence — Recorded Walkthrough",
+      "narration": "Walkthrough of an A I document intelligence system: P D F and image O C R, spreadsheet parsing, invoice extraction, deterministic validation, cross-document verification, human corrections, and search. All footage and numbers in this video come from a fresh local run of the current application.",
+      "index": 0,
+      "audioFile": "audio/intro.wav",
+      "audioFrames": 628,
+      "leadFrames": 22,
+      "durationInFrames": 688,
+      "startFrame": 0,
+      "scenes": [
+        {
+          "kind": "title",
+          "cut": 0,
+          "caption": "",
+          "startFrame": 0
+        }
+      ]
+    },
+    {
+      "id": "overview",
+      "title": "Overview",
+      "subtitle": "Live dashboard from a fresh batch",
+      "narration": "The dashboard summarizes the freshly processed batch: eight documents completed with a one hundred percent success rate, ten extracted invoices, seven open validation issues, and six confirmed duplicate invoices. Processing activity shows today's eight jobs, and the breakdown covers five P D Fs, one image, one Excel workbook, and one C S V register. Every tile and chart is computed from the live database.",
+      "index": 1,
+      "audioFile": "audio/overview.wav",
+      "audioFrames": 872,
+      "leadFrames": 22,
+      "durationInFrames": 932,
+      "startFrame": 688,
+      "scenes": [
+        {
+          "kind": "image",
+          "cut": 0,
+          "src": "captures/01_dashboard_top.png",
+          "url": "localhost:3010",
+          "badge": "Fresh batch",
+          "caption": "8/8 processed · 10 invoices · 7 validation issues · 6 duplicates · 100% success",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 16.6,
+          "src": "captures/01_dashboard_lower.png",
+          "url": "localhost:3010",
+          "badge": "Live database",
+          "caption": "Processing activity + recent uploads + validation alerts, all computed from live DB",
+          "startFrame": 498
+        }
+      ]
+    },
+    {
+      "id": "upload",
+      "title": "Upload",
+      "subtitle": "Batch validation — one bad file never blocks the batch",
+      "narration": "On the Upload page, nine synthetic files are selected, including digital and scanned P D Fs, an image invoice, an Excel register, a C S V register, and a deliberately corrupt text file. One batch request returns eight accepted files and one rejected file: corrupt invoice dot t x t is refused because its extension is unsupported, while the valid files are queued in the background. One bad file never blocks the batch.",
+      "index": 2,
+      "audioFile": "audio/upload.wav",
+      "audioFrames": 901,
+      "leadFrames": 22,
+      "durationInFrames": 961,
+      "startFrame": 1620,
+      "scenes": [
+        {
+          "kind": "video",
+          "cut": 0,
+          "src": "captures/upload_flow.webm",
+          "url": "localhost:3010/upload",
+          "badge": "Recorded browser flow",
+          "caption": "9 files selected and uploaded as one batch",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 9.3,
+          "src": "captures/02_upload_results.png",
+          "url": "localhost:3010/upload",
+          "badge": "Batch response",
+          "caption": "8 of 9 files accepted · 1 rejected in isolation",
+          "startFrame": 279
+        },
+        {
+          "kind": "image",
+          "cut": 17.6,
+          "src": "captures/02_upload_results.png",
+          "url": "localhost:3010/upload",
+          "badge": "Per-file validation",
+          "focus": {
+            "x": 0.48,
+            "y": 0.55,
+            "scale": 1.42
+          },
+          "caption": "Rejected: corrupt_invoice.txt — unsupported '.txt' extension; the valid files continue",
+          "startFrame": 528
+        }
+      ]
+    },
+    {
+      "id": "processing",
+      "title": "Processing",
+      "subtitle": "Background jobs, OCR, and per-document extraction",
+      "narration": "The Documents page shows all eight accepted files completed and extracted, with validation and invoice counts per document. Job Monitoring records each background attempt and its duration, from milliseconds for C S V to about seven seconds for the scanned P D F. Opening invoice 0 0 2 scanned dot P D F shows the O C R path: page one is labelled O C R RapidOCR, with the extracted text and the completed job. Failed files would be isolated per document.",
+      "index": 3,
+      "audioFile": "audio/processing.wav",
+      "audioFrames": 921,
+      "leadFrames": 22,
+      "durationInFrames": 981,
+      "startFrame": 2581,
+      "scenes": [
+        {
+          "kind": "video",
+          "cut": 0,
+          "src": "captures/processing_flow.webm",
+          "url": "localhost:3010/documents",
+          "badge": "Recorded browser flow",
+          "caption": "Documents list → Job Monitoring → scanned PDF detail",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 9.25,
+          "src": "captures/03_documents_completed.png",
+          "url": "localhost:3010/documents",
+          "badge": "8 / 8 completed",
+          "caption": "All 8 accepted files completed and extracted · 0 failed",
+          "startFrame": 278
+        },
+        {
+          "kind": "image",
+          "cut": 16.6,
+          "src": "captures/03_jobs.png",
+          "url": "localhost:3010/jobs",
+          "badge": "Job Monitoring",
+          "caption": "15 ms CSV · 492 ms XLSX · 1.88 s digital PDF · 7.33 s scanned PDF",
+          "startFrame": 498
+        },
+        {
+          "kind": "image",
+          "cut": 24.7,
+          "src": "captures/03_scanned_pdf_top.png",
+          "url": "localhost:3010/documents/08ce720d-…",
+          "badge": "OCR path",
+          "caption": "invoice_002_scanned.pdf · page 1: OCR RapidOCR · job Completed in 7.33 s",
+          "startFrame": 741
+        }
+      ]
+    },
+    {
+      "id": "invoice",
+      "title": "Invoice Intelligence",
+      "subtitle": "Structured fields, line items, confidence, and source references",
+      "narration": "Opening invoice 0 0 1 digital dot P D F shows the invoice detail: invoice number I N V twenty twenty-five zero zero one, date, supplier Acme Supplies, customer Globex, subtotal one thousand, tax one hundred, total eleven hundred, and currency U S D, each with its confidence score. Two line items are listed. Source references record the page and extraction method for every field, and original raw values are kept untouched. Missing values are shown as missing, never invented.",
+      "index": 4,
+      "audioFile": "audio/invoice.wav",
+      "audioFrames": 1065,
+      "leadFrames": 22,
+      "durationInFrames": 1125,
+      "startFrame": 3562,
+      "scenes": [
+        {
+          "kind": "image",
+          "cut": 0,
+          "src": "captures/04_invoice_001_top.png",
+          "url": "localhost:3010/invoices/1d7d83e0-…",
+          "badge": "INV-2025-001",
+          "caption": "Acme Supplies Ltd → Globex Corporation · 2025-01-15 · Subtotal 1000.00 · Tax 100.00 · Total 1100.00 USD",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 18.2,
+          "src": "captures/04_invoice_001_line_items.png",
+          "url": "localhost:3010/invoices/1d7d83e0-…",
+          "badge": "Line items",
+          "caption": "Widget A 2 × 250.00 = 500.00 · Widget B 5 × 100.00 = 500.00",
+          "startFrame": 546
+        },
+        {
+          "kind": "image",
+          "cut": 26.2,
+          "src": "captures/04_invoice_001_line_items.png",
+          "url": "localhost:3010/invoices/1d7d83e0-…",
+          "badge": "Source & raw data",
+          "focus": {
+            "x": 0.5,
+            "y": 0.87,
+            "scale": 1.26
+          },
+          "caption": "Per-field source page + method, and untouched raw extractor values; missing stays missing",
+          "startFrame": 786
+        }
+      ]
+    },
+    {
+      "id": "validation",
+      "title": "Validation Center",
+      "subtitle": "Deterministic decimal rules and manual review queue",
+      "narration": "Validation uses deterministic decimal rules and runs after every extraction or correction. Invoice 0 0 4 is flagged invalid: its subtotal is two hundred, tax is missing, and the extracted total of nine hundred ninety-nine fails the arithmetic rule which expects two hundred. The Validation Center lists seven invoices awaiting review, including confirmed duplicates, and invoice 0 0 4 appears with its missing tax field marked. Manual Review shows the same live queue.",
+      "index": 5,
+      "audioFile": "audio/validation.wav",
+      "audioFrames": 967,
+      "leadFrames": 22,
+      "durationInFrames": 1027,
+      "startFrame": 4687,
+      "scenes": [
+        {
+          "kind": "image",
+          "cut": 0,
+          "src": "captures/07_invoice_004_initial.png",
+          "url": "localhost:3010/invoices/d4523e26-…",
+          "badge": "Invalid",
+          "caption": "subtotal + tax = 200.00 != total = 999.00 (expected 200.00) · Tax missing",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 14.6,
+          "src": "captures/05_validation_center.png",
+          "url": "localhost:3010/validation",
+          "badge": "Validation Center",
+          "caption": "7 awaiting review · 2 validation problems · 6 duplicate invoices",
+          "startFrame": 438
+        },
+        {
+          "kind": "image",
+          "cut": 27.6,
+          "src": "captures/07_review_queue.png",
+          "url": "localhost:3010/review",
+          "badge": "Manual Review",
+          "caption": "Same live queue — invoice 004 marked Invalid with missing tax field",
+          "startFrame": 828
+        }
+      ]
+    },
+    {
+      "id": "verification",
+      "title": "Cross-Verification",
+      "subtitle": "Field-level comparisons between a PDF and a register",
+      "narration": "Cross-verification compares a P D F against a register or another processed document. For invoice 0 0 1 digital dot P D F, running verification against financial register dot x l s x produces a full match with score one: invoice number, supplier, date, and total all agree. Running invoice 0 0 4 against the same register selects its best candidate, I N V twenty twenty-five zero zero one, and returns partial: supplier, date, customer, subtotal, and total mismatch, with the total difference shown as minus one hundred one, and tax marked missing on one side. The evaluation checks both the register's eleven hundred row, which matches, and its eleven fifty row, which is flagged as a total mismatch.",
+      "index": 6,
+      "audioFile": "audio/verification.wav",
+      "audioFrames": 1466,
+      "leadFrames": 22,
+      "durationInFrames": 1526,
+      "startFrame": 5714,
+      "scenes": [
+        {
+          "kind": "video",
+          "cut": 0,
+          "src": "captures/verification_flow.webm",
+          "url": "localhost:3010/verification",
+          "badge": "Recorded browser flow",
+          "caption": "invoice 001 vs register, then invoice 004 vs register",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 6.75,
+          "src": "captures/06_verification_result.png",
+          "url": "localhost:3010/verification",
+          "badge": "Match · score 1.00",
+          "caption": "INV-2025-001 vs INV-2025-001 — all 8 fields match (invoice #, supplier, date, customer, currency, subtotal, tax, total)",
+          "startFrame": 203
+        },
+        {
+          "kind": "image",
+          "cut": 20.5,
+          "src": "captures/06_verification_mismatch.png",
+          "url": "localhost:3010/verification",
+          "badge": "Partial · score 0.00",
+          "caption": "INV-2025-004 vs best candidate INV-2025-001 — total 999.00 vs 1100.00 (diff −101.00) · tax missing on one side",
+          "startFrame": 615
+        },
+        {
+          "kind": "evalchecks",
+          "cut": 38.6,
+          "badge": "Evaluation checks",
+          "caption": "Both checks pass: 1100.00 row → match · 1150.00 row → total mismatch",
+          "startFrame": 1158
+        }
+      ]
+    },
+    {
+      "id": "correction",
+      "title": "Manual Correction",
+      "subtitle": "Original values preserved in correction history; validation reruns",
+      "narration": "Invoice 0 0 4 is opened for manual correction. The review buttons expose editable fields, with changes recorded in the correction history. The reviewer enters tax of twenty and total of two hundred twenty, then saves. Validation reruns automatically and the invoice becomes valid with no validation issues. The history preserves the originals: total nine hundred ninety-nine changed to two hundred twenty, and tax null changed to twenty, both attributed to u i reviewer with a note.",
+      "index": 7,
+      "audioFile": "audio/correction.wav",
+      "audioFrames": 979,
+      "leadFrames": 22,
+      "durationInFrames": 1039,
+      "startFrame": 7240,
+      "scenes": [
+        {
+          "kind": "video",
+          "cut": 0,
+          "src": "captures/correction_flow.webm",
+          "url": "localhost:3010/invoices/d4523e26-…",
+          "badge": "Recorded browser flow",
+          "caption": "Open invoice 004 → Correct values → tax 20.00, total 220.00 → Save",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 8.98,
+          "src": "captures/07_invoice_004_saved.png",
+          "url": "localhost:3010/invoices/d4523e26-…",
+          "badge": "Valid after correction",
+          "caption": "Tax 20.00 · Total 220.00 · validation reran automatically — no validation issues",
+          "startFrame": 269
+        },
+        {
+          "kind": "image",
+          "cut": 19.8,
+          "src": "captures/07_invoice_004_history.png",
+          "url": "localhost:3010/invoices/d4523e26-…",
+          "badge": "Correction history",
+          "caption": "Total 999.00 → 220.00 · Tax null → 20.00 · corrected by ui-reviewer with note",
+          "startFrame": 594
+        }
+      ]
+    },
+    {
+      "id": "search",
+      "title": "Search",
+      "subtitle": "Keyword matching and semantic similarity",
+      "narration": "Search offers keyword and semantic modes. A keyword search for Acme returns three documents with highlighted snippets, including the register and both copies of invoice 0 0 1. Semantic search for supplier payments returns ten ranked chunks by embedding similarity; if embeddings were unavailable, semantic search falls back to keyword search.",
+      "index": 8,
+      "audioFile": "audio/search.wav",
+      "audioFrames": 691,
+      "leadFrames": 22,
+      "durationInFrames": 751,
+      "startFrame": 8279,
+      "scenes": [
+        {
+          "kind": "video",
+          "cut": 0,
+          "src": "captures/search_flow.webm",
+          "url": "localhost:3010/search",
+          "badge": "Recorded browser flow",
+          "caption": "Keyword 'Acme' then semantic 'supplier payments'",
+          "startFrame": 0
+        },
+        {
+          "kind": "image",
+          "cut": 8.86,
+          "src": "captures/08_search_keyword.png",
+          "url": "localhost:3010/search",
+          "badge": "Keyword · 3 results",
+          "caption": "'Acme' → financial_register.xlsx, invoice_001_duplicate.pdf, invoice_001_digital.pdf; highlighted snippets",
+          "startFrame": 266
+        },
+        {
+          "kind": "image",
+          "cut": 15.8,
+          "src": "captures/08_search_semantic.png",
+          "url": "localhost:3010/search",
+          "badge": "Semantic · 10 results",
+          "caption": "'supplier payments' → 10 ranked chunks by embedding similarity; falls back to keyword if unavailable",
+          "startFrame": 474
+        }
+      ]
+    },
+    {
+      "id": "api",
+      "title": "API & Quality",
+      "subtitle": "OpenAPI docs, clean-room tests, and measured evaluation",
+      "narration": "The FastAPI backend exposes its OpenAPI documentation at slash docs, covering documents, invoices, validation, verification, and search. In a clean-room installation, the backend test suite passes fifty-five tests in about forty-one seconds, and the browser end-to-end suite passes eight tests. The evaluation script reports eight of eight documents processed, forty-eight of forty-eight fields correct, six of six invoices exact, O C R two of two, register rows three of three, and validation and cross-verification checks two of two, with an average of two seconds per document.",
+      "index": 9,
+      "audioFile": "audio/api.wav",
+      "audioFrames": 1180,
+      "leadFrames": 22,
+      "durationInFrames": 1240,
+      "startFrame": 9030,
+      "scenes": [
+        {
+          "kind": "image",
+          "cut": 0,
+          "src": "captures/09_api_docs.png",
+          "url": "localhost:8010/docs",
+          "badge": "FastAPI · OpenAPI 3.1",
+          "caption": "20 paths / 22 operations — documents, invoices, validation, verification, search",
+          "startFrame": 0
+        },
+        {
+          "kind": "terminal",
+          "cut": 11.2,
+          "badge": "Clean-room verification",
+          "caption": "pytest 55 passed (40.80s) · Playwright E2E 8 passed (26.2s) · migrations & build exit 0",
+          "startFrame": 336
+        },
+        {
+          "kind": "image",
+          "cut": 23,
+          "src": "captures/09_eval_report_outcomes.png",
+          "url": "docs/EVALUATION_REPORT.md — rendered",
+          "badge": "Measured report",
+          "caption": "scripts/evaluate.py on synthetic sample_data — deterministic rule_based extractor + RapidOCR",
+          "startFrame": 690
+        },
+        {
+          "kind": "metrics",
+          "cut": 33,
+          "badge": "Evaluation results",
+          "caption": "docs/EVALUATION_REPORT.md — all listed metrics measured, unmeasured items labelled NOT MEASURED",
+          "startFrame": 990
+        }
+      ]
+    },
+    {
+      "id": "closing",
+      "title": "Scope & Limitations",
+      "subtitle": "What was measured — and what was not",
+      "narration": "The report labels what was not measured: the deterministic rule-based extractor was measured, not an L L M provider; RapidOCR was measured, not Tesseract; there was no one-thousand-page load test; and the sample invoices are synthetic. The architecture separates A P I, document processing, extraction, deterministic validation, cross-verification, and the database. Screenshots and footage in this video were captured from the running application, not mocked.",
+      "index": 10,
+      "audioFile": "audio/closing.wav",
+      "audioFrames": 974,
+      "leadFrames": 22,
+      "durationInFrames": 1034,
+      "startFrame": 10270,
+      "scenes": [
+        {
+          "kind": "limitations",
+          "cut": 0,
+          "badge": "Scope",
+          "caption": "Unmeasured items are explicitly labelled NOT MEASURED in docs/EVALUATION_REPORT.md",
+          "startFrame": 0
+        },
+        {
+          "kind": "architecture",
+          "cut": 18,
+          "badge": "Architecture",
+          "caption": "docs/architecture.svg — API, document processing, extraction, validation, cross-verification, database",
+          "startFrame": 540
+        },
+        {
+          "kind": "outro",
+          "cut": 27,
+          "caption": "",
+          "startFrame": 810
+        }
+      ]
+    }
+  ]
+}

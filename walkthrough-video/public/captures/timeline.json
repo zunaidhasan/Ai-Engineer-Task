@@ -1,0 +1,92 @@
+{
+  "upload_flow": [
+    {
+      "t": 2.05,
+      "label": "upload page loaded"
+    },
+    {
+      "t": 3.39,
+      "label": "files selected (9)"
+    },
+    {
+      "t": 3.53,
+      "label": "upload clicked"
+    },
+    {
+      "t": 6.91,
+      "label": "batch results shown"
+    },
+    {
+      "t": 8.42,
+      "label": "results list scrolled"
+    }
+  ],
+  "processing_flow": [
+    {
+      "t": 2.49,
+      "label": "documents list"
+    },
+    {
+      "t": 5.05,
+      "label": "jobs table"
+    },
+    {
+      "t": 7.1,
+      "label": "scanned document detail top"
+    },
+    {
+      "t": 8.7,
+      "label": "scanned document extraction section"
+    }
+  ],
+  "verification_flow": [
+    {
+      "t": 2.21,
+      "label": "documents selected"
+    },
+    {
+      "t": 2.34,
+      "label": "run clicked (invoice 001 vs register)"
+    },
+    {
+      "t": 4.23,
+      "label": "verification match shown"
+    },
+    {
+      "t": 4.36,
+      "label": "run clicked (invoice 004 vs register)"
+    },
+    {
+      "t": 7.28,
+      "label": "mismatch table shown"
+    }
+  ],
+  "correction_flow": [
+    {
+      "t": 2.03,
+      "label": "invoice 004 initial state"
+    },
+    {
+      "t": 4.21,
+      "label": "correction values entered"
+    },
+    {
+      "t": 5.99,
+      "label": "correction saved"
+    },
+    {
+      "t": 8.07,
+      "label": "correction history visible"
+    }
+  ],
+  "search_flow": [
+    {
+      "t": 4.37,
+      "label": "keyword search results"
+    },
+    {
+      "t": 7.44,
+      "label": "semantic search results"
+    }
+  ]
+}

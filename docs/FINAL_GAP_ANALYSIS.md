@@ -1,183 +1,149 @@
-# Final Gap Analysis — independent QA review
+# Final Gap Analysis — Independent Senior QA Audit
 
-Reviewer role: independent senior QA. Method: source inspection of every backend module and
-frontend route, plus runtime probes against the real API (not documentation claims).
-Date: 2026-12-18. Baseline commit: `4361f56`.
+Reviewer role: independent senior QA engineer.
+Method: full source inspection of every backend module (`backend/app/**`, `backend/alembic/**`, `docker-compose.yml`), every frontend route and helper (`frontend/app/**`, `frontend/components/**`, `frontend/lib/api.ts`), and runtime probes against the live pipeline and Next.js build — compared directly against the original **AI-Powered Document Intelligence System** assignment (Tasks 1–7, Technology Requirements, Deliverables).
 
-## How each item was verified
-Runtime probes used a throwaway SQLite DB + `TestClient` with the real pipeline
-(`/tmp/opencode/qa_probe.py`), and direct source reads. Evidence strings below are actual outputs
-or exact code excerpts, not estimates.
+Date: 2026-12-18 (current working tree audit after commit `f93906c` and uncommitted frontend UI refactor).
 
 ---
 
-## CRITICAL
+## Executive Summary
 
-### C1 — Retry is not idempotent: reprocessing duplicates invoices and self-flags them
-- **Evidence (runtime):** upload `invoice_001_digital.pdf` → `invoices before retry: 1`;
-  `POST /jobs/{id}/retry` → 202; `invoices after retry: 2 | duplicate flags: ['none','confirmed']`.
-- **Cause:** `run_document_job` never clears prior derived rows. `_persist_invoice` inserts a new
-  `Invoice` on every run, and `existing_invoices` still contains the previous run's invoice, so the
-  new copy is flagged as its own duplicate.
-- **Impact:** violates acceptance criterion "Failed jobs can be reprocessed" and §13
-  "Idempotent processing where practical". Corrupts dashboard counts, duplicate metrics, and search.
-- **Fix:** purge/archive derived artifacts (pages, invoices + children, chunks) before reprocessing;
-  keep an audit snapshot in `processing_history`.
+Earlier commit `f93906c` resolved an initial set of gaps (retry idempotency, empty-pair verification, streaming upload caps, delete cleanup, SQL-level amount filters, document list statuses, correction no-op filtering). However, auditing the **entire current repository** uncovered **3 new Critical** and **4 new High-priority** gaps (plus Medium/Low items) across spreadsheet date serialization, pipeline error recovery, line-item and duplicate correction integrity, upload magic-byte bypasses, cross-verification pairing & history display, disconnected frontend search/history/pagination features, PostgreSQL enum portability, Docker worker configuration, and broken E2E tests.
+
+All Critical and High-priority gaps identified in this audit have been fixed and verified with automated backend regression tests (**52 passed at the time of the Pass 2 audit; 55 passed in the final clean-room audit - see Section 5**) and live Playwright E2E tests (**8 passed**).
 
 ---
 
-## HIGH
+## 1. Critical Gaps Identified (with Evidence)
 
-### H1 — Cross-verification reports "match" for two invoices with no comparable data
-- **Evidence (runtime):** `compare_pair(ExtractedInvoice(), ExtractedInvoice(), 0.01)` →
-  `verification_status: "match"`.
-- **Cause:** `compare_pair` sets `overall = "match"` whenever no field is `mismatch` and none is
-  `missing_one`; the all-`missing_both` case falls through to "match".
-- **Impact:** violates "Do not automatically assume that two documents belong together" and
-  produces false-positive matches on sparse/OCR-empty invoices.
-- **Fix:** require ≥1 actual `match`; introduce `no_comparable_data` status, flagged for review.
+### C1 — Excel `datetime` cells crash JSON persistence and leave jobs permanently stuck in `processing`
+- **Evidence (runtime + code):**
+  - Uploading an `.xlsx` containing standard Excel date cells (`datetime.datetime(2025, 5, 1)`) failed during `db.flush()` with `TypeError: Object of type datetime is not JSON serializable` (`DocumentPage.rows` / `Invoice.raw_values` in `backend/app/services/pipeline.py:181`).
+  - `backend/app/processors/excel_processor.py:9-15` `_clean()` left `datetime.datetime`/`datetime.date` objects untouched, and `extraction/provider.py:52` `normalize_date()` returned `None` for `"2025-01-15 00:00:00"`.
+  - Worse, `pipeline.py:202-212` `except Exception` did **not** call `db.rollback()` before setting `doc.status = DocStatus.failed`, causing `PendingRollbackError` in `finally:` and leaving `documents.status` and `processing_jobs.status` permanently stuck at `"processing"` with `error_message: None`.
+- **Impact:** Breaks Task 1/4 spreadsheet ingestion for real-world Excel dates and corrupts job state on any DB/serialization failure.
+- **Fix applied:**
+  - `excel_processor.py`: `_clean()` now converts `datetime`, `date`, `time`, `Decimal`, and `bytes` into JSON-safe strings, and applies `_clean()` to `.xls` (`CalamineWorkbook`) rows as well.
+  - `extraction/provider.py`: `normalize_date()` now handles `date`/`datetime` objects and `"YYYY-MM-DD HH:MM:SS"` timestamps.
+  - `services/pipeline.py`: `except Exception` now calls `db.rollback()` and reloads `doc`/`job` before persisting `failed` state and `processing_failed` history.
 
-### H2 — Upload reads whole file into RAM before enforcing the size limit; batch count unbounded
-- **Evidence (code):** `routes.py:67` `data = await file.read()` then `validate_upload(..., max_bytes)`;
-  `upload_batch(... files: list[UploadFile] = File(...))` with no count cap.
-- **Impact:** a large or many-file upload can exhaust API memory before validation — contradicts
-  §13 bounded-memory requirement and is a trivial DoS vector (§12).
-- **Fix:** stream to disk in 1 MiB chunks with a hard byte cap, compute SHA-256 incrementally,
-  validate magic bytes from a bounded head, cap batch file count.
+### C2 — Line-item edits duplicate rows, and manual corrections wipe `duplicate` flags & stale `invoice_number_normalized`
+- **Evidence (runtime + code):**
+  - `PATCH /api/v1/invoices/{id}` (`backend/app/api/routes.py:328-350`) matched `body.line_items` only by `existing.description == li.description`. Editing a line item's description (which is editable in `frontend/app/invoices/[id]/page.tsx`) silently inserted a **new 3rd `InvoiceLineItem`** (`2 -> 3` in runtime probe) while leaving the old item untouched, emitted no `ManualCorrection` row, omitted `tax`/`description` from line-item audit snapshots, and validated `inv.line_items` before `db.flush()`.
+  - `routes.py:353` deleted **all** `ValidationError` rows for `inv.id` (including `rule="duplicate"`) without re-running `detect_duplicate`, turning `requires_manual_review` to `False` even while `duplicate_status` remained `"confirmed"`.
+  - `routes.py:326` updated `inv.invoice_number` without updating `inv.invoice_number_normalized`.
+  - `POST /api/v1/validation/run` (`routes.py:392-403`) preserved `rule="duplicate"` errors in DB but omitted `missing_fields` and `requires_manual_review` updates.
+- **Impact:** Corrupts invoice line items, destroys duplicate audit visibility after manual edits, and breaks Task 3/4/6 correction integrity.
+- **Fix applied:**
+  - Added optional `id` to `LineItemIn` (`schemas/schemas.py`), preserved `li.id` in `frontend/app/invoices/[id]/page.tsx` (`beginEdit`/`collectChanges`), and updated `correct_invoice` to match by `id` first and record full `{description, quantity, unit_price, tax, amount}` audit snapshots.
+  - Extracted shared `_recompute_invoice_validation(db, inv)` in `routes.py` used by both `PATCH /invoices/{id}` and `POST /validation/run`: flushes session changes, re-runs `validate_invoice` + `detect_duplicate`, updates `invoice_number_normalized`, `validation_status`, `duplicate_status`, `missing_fields`, and `requires_manual_review`.
 
-### H3 — Deleting a document leaves dangling cross-verification records
-- **Evidence (runtime):** 2 verification rows created; after `DELETE /documents/{id}` →
-  `dangling rows: 2 -> 992e309d-…` (document no longer exists).
-- **Cause:** `CrossVerification` has FKs to `documents` but no ORM cascade and the delete handler
-  only removes the `Document`.
-- **Impact:** `GET /verification/results` serves references to non-existent documents; data
-  integrity + §12 retention/deletion requirement.
-- **Fix:** explicitly delete dependent verification/validation rows; enable SQLite FK pragma.
-
-### H4 — Amount-range filters missing; search scans whole tables in Python
-- **Evidence (code/runtime):** `/invoices?min_total=0&max_total=10` returns 200 with **no filtering**;
-  `/search` accepts only `q, supplier, file_type, status`; `search/service.py` does
-  `db.query(Document)…all()` and `db.query(DocumentChunk)…all()` then filters in Python.
-- **Impact:** Task 5 explicitly requires amount-range filters and combined filtering; §13 requires
-  DB-level pagination/filtering. At thousands of documents this loads the corpus per request.
-- **Fix:** SQL-level filtering + joins for date/amount/supplier/type/status on both search modes,
-  bounded candidate sets; add `min_total`/`max_total` to invoices.
-
-### H5 — Document Management screen omits required Extraction and Validation status
-- **Evidence (code):** `frontend/app/documents/page.tsx` headers are
-  `Filename | Type | Uploaded | Status | Pages/Sheets | Invoices | Class`; `_doc_out` exposes no
-  document-level validation/extraction status.
-- **Impact:** Task 6C explicitly lists "Extraction status, Validation status" columns. Screen is
-  connected to the API but incomplete against the spec.
-- **Fix:** aggregate `validation_status` + `extraction_status` server-side, render both columns.
-
-### H6 — Manual-correction audit trail records no-op rows and silently nulls bad input
-- **Evidence (code):** UI `beginEdit` fills **all** 8 fields, `save` posts the entire `form`, and the
-  backend writes a `ManualCorrection` per field unconditionally; `parse_money` returns `None` for
-  unparseable input, so `total: "abc"` is stored as NULL with no error.
-- **Impact:** correction history (an explicit audit requirement) is polluted with unchanged values;
-  invalid edits destroy data silently instead of returning 422.
-- **Fix:** client sends only changed fields; server skips no-ops, rejects invalid monetary input
-  with 422, and normalizes dates.
+### C3 — Uncommitted frontend UI refactor broke the Playwright E2E suite
+- **Evidence (artifact + code):**
+  - `frontend/test-results/.last-run.json` recorded `"status": "failed"`.
+  - `frontend/app/upload/page.tsx:11` added `"Queued for processing"` in the sidebar step card, causing `frontend/tests/workflow.spec.ts:10` (`getByText(/Queued/)`) to fail with a Playwright strict-mode violation (2 matching DOM elements).
+- **Fix applied:** Fixed `workflow.spec.ts` to match the status badge (`getByText("Queued", { exact: true }).first()`) and expanded E2E coverage from 5 to 8 tests.
 
 ---
 
-## MEDIUM
+## 2. High-Priority Gaps Identified (with Evidence)
 
-| ID | Gap | Evidence | Impact |
+### H1 — Upload magic-byte bypass on tiny malformed files & binary payloads disguised as CSV
+- **Evidence (runtime + code):**
+  - `backend/app/core/security.py:71` checked `len(head) >= 4` before verifying magic bytes. Uploading a 2-byte `evil.pdf` (`b"MZ"`) returned `202 Accepted`.
+  - Uploading a binary `.exe` header (`b"MZ\x90\x00..."`) renamed to `evil.csv` returned `202 Accepted` because `.csv` had no binary check and `CSVProcessor` fell back to `latin-1`.
+- **Impact:** Security validation bypass (Task 1 / §12).
+- **Fix applied:** `validate_magic()` in `core/security.py` now rejects any `MAGIC`-listed extension whose header does not start with the expected magic prefix regardless of byte length, and rejects `.csv` uploads containing NUL (`\x00`) bytes.
+
+### H2 — Cross-verification pairs wrong register row, omits invoice numbers from history, and crashes 500 on missing `document_b_id`
+- **Evidence (runtime + code):**
+  - `routes.py:428-435`: When verifying `document_a` against a multi-row `document_b`, `if best is None or r["verification_status"] == "match":` locked onto the first unrelated row (`INV-OTHER`, `mismatch`) instead of row 2 (`INV-2025-001`, `partial` total discrepancy 1150 vs 1100).
+  - `routes.py:489`: `GET /verification/results` called `_verif_out(r)` with `a=None, b=None`, returning `invoice_number_a: null, invoice_number_b: null` for every row — causing `frontend/app/verification/page.tsx` to display `—` in history.
+  - `routes.py:426`: Nonexistent `document_b_id` was not checked before inserting into `CrossVerification`, triggering a `500 Internal Server Error` (`FOREIGN KEY constraint failed`).
+  - `frontend/app/verification/page.tsx:25`: `docsQ` did not poll while documents were still `queued`/`processing`, leaving newly uploaded documents stuck in `(Processing)` in the dropdown.
+- **Fix applied:**
+  - `routes.py`: Explicit-pair verification now validates both `document_a_id` and `document_b_id` (404 when missing) and selects the best candidate using `score_candidate()` (with `"match"` tiebreak), recording `match_score` and `match_basis`.
+  - `GET /verification/results` batch-loads referenced `Invoice` records so `invoice_number_a` and `invoice_number_b` are populated.
+  - `frontend/app/verification/page.tsx` now polls `docsQ` every 2s while any document is `queued` or `processing`.
+
+### H3 — Disconnected frontend capabilities (Search filters, Invoice filters, Document History/Delete/Retry, Pagination)
+- **Evidence (code):**
+  - Task 5 requires keyword-based filtering and semantic search, and the backend implements `supplier`, `file_type`/`doc_type`, `status`, `date_from`, `date_to`, `min_total`, `max_total`, yet `frontend/app/search/page.tsx` and `semanticSearch()` in `frontend/lib/api.ts:63` exposed **zero** filters.
+  - `getDocHistory()` (`lib/api.ts:51`) and `deleteDoc()` (`lib/api.ts:52`) were completely unused across all `frontend/app/` pages. `/documents/[id]` had no audit history view, no inline retry on failed jobs, and no delete action.
+  - `/invoices` omitted `duplicate_status`, `date_from`, `date_to`, `min_total`, `max_total` filters; `/documents` omitted `file_type` filter; both hardcoded `page=1, pageSize=100` with no pagination controls; `/jobs` showed raw UUID prefixes instead of filenames.
+- **Fix applied:**
+  - Wired all backend search filters into `frontend/lib/api.ts` and `frontend/app/search/page.tsx` (both keyword and semantic modes, plus source page/sheet badges on semantic hits).
+  - Connected `getDocHistory`, `retryJob`, and `deleteDoc` (with confirmation) on `frontend/app/documents/[id]/page.tsx`.
+  - Added `file_type` filter + pagination on `/documents`, date/amount/duplicate filters + pagination on `/invoices`, optional correction `note` input on `/invoices/[id]`, and document `filename` display on `/jobs`.
+
+### H4 — PostgreSQL `Enum` vs Alembic `String` mismatch and Docker Celery worker missing env config
+- **Evidence (code):**
+  - `backend/app/models/models.py:42,81,82` defined `Enum(DocStatus)` / `Enum(JobType)` / `Enum(JobStatus)` without `native_enum=False`, while `backend/alembic/versions/0001_initial_schema.py:18,37` created `String(32)`/`String(16)` columns without PostgreSQL `CREATE TYPE`.
+  - `docker-compose.yml:45-58` omitted `LLM_*`, `EMBEDDING_*`, `MONEY_TOLERANCE`, `OCR_*`, and `JOB_TIMEOUT_SECONDS` from the `worker` service (where `run_document_job` executes in Celery mode) and omitted `db: condition: service_healthy` from `worker.depends_on`.
+- **Fix applied:**
+  - `models.py` now uses `Enum(..., native_enum=False, length=...)`, matching `0001_initial_schema.py` across SQLite and PostgreSQL.
+  - `docker-compose.yml` now forwards all runtime settings to both `backend` and `worker` and orders `worker` after healthy `db`.
+
+---
+
+## 3. Medium & Low Gaps
+
+### Fixed in this pass
+- **M1 (`OCR_LANG` & TIFF deadline & `.xls` cleanup):** `ocr_processor.py` now defaults `lang` from `get_settings().ocr_lang`; `image_processor.py` now enforces `deadline` per TIFF frame; `excel_processor.py` applies `_clean()` to `.xls` rows.
+- **M2 (`_llm_extract` prompt isolation & normalization):** `_llm_extract()` now separates `system` instructions from untrusted document text (`user` role), loads `field_normalization.md` and `ambiguity_detection.md` rules, strips markdown JSON fences, and normalizes money/dates via `parse_money`/`normalize_date` without inventing values.
+- **M8 (Correction history order):** `Invoice.corrections` in `models.py` now orders by `ManualCorrection.created_at.desc()`, matching the UI's `"newest first"` label.
+
+### Remaining Known Limitations (documented honestly)
+| ID | Severity | Limitation | Context / Next Step |
 |---|---|---|---|
-| M1 | Job timeout only enforced for Celery | `job_timeout_seconds` referenced only in `workers/tasks.py` | Inline mode can run unbounded |
-| M2 | `OCR_ENABLED` config is dead | only defined in `core/config.py:13` | Misleading config surface |
-| M3 | No auth / rate limiting | no middleware or dependency in `main.py` | Acceptable for local demo; must be stated |
-| M4 | Responses are ad-hoc dicts | route handlers return `dict`, no response models | Weak OpenAPI contract |
-| M5 | N+1 in document list | `_doc_out` uses `len(d.invoices)` per row | Slower list at scale |
-| M6 | Jobs screen has no status filter | `frontend/app/jobs/page.tsx` renders one unfiltered table | Task 6I expects queued/running/completed/failed views |
-| M7 | Merged Excel cells not back-filled | `openpyxl` `read_only=True` yields `None` for non-anchor cells | "Handle merged cells" only partial |
-| M8 | Upload shows no progress bar | `uploadFiles(files, onProgress)` never uses `onProgress` | Task 6B "Upload progress" unmet |
-| M9 | No security headers | no middleware adding `X-Content-Type-Options` etc. | Hardening gap |
-| M10 | E2E coverage thin | 2 Playwright specs for 9 screens | Validation/correction/filter flows untested |
-| M11 | `processing_history` not exposed | no endpoint returns it | Audit not inspectable via API |
-| M12 | PDF timeout granularity | page loop has no deadline check | Ties to M1 |
+| M3 | Medium | No authentication or per-IP rate limiting | Out of scope for local single-user demo; add API-key/OIDC + reverse-proxy rate limiting before multi-user deployment |
+| M4 | Medium | Route handlers return dicts rather than explicit Pydantic `response_model`s | OpenAPI schema is less strict; safe follow-up refactor |
+| M5 | Medium | Merged Excel cells: anchor value only, non-anchor cells stay `None` | `openpyxl` `read_only=True` trades merge-range lookup for bounded memory |
+| M6 | Medium | PDF `page.find_tables()` tables are stored on `DocumentPage.tables` but not parsed by `rule_based_extract`; 2 prompts (`table_extraction.md`, `document_classification.md`) are reference templates not invoked at runtime | Enable `LLM_PROVIDER=openai_compatible` or extend `rule_based_extract` for complex table-only PDFs |
+| M7 | Medium | Semantic search uses JSON embeddings cosine-scored in Python (≤2,000 chunks) and returns chunk-level hits | Portable across SQLite & Postgres; migrate `document_chunks.embedding` to native pgvector `vector` + ANN index at large scale |
+| L1 | Low | Walkthrough video (`docs/WALKTHROUGH_SCRIPT.md`) is scripted, not recorded | Manual recording step for presenter |
+| L2 | Low | Docker Compose runtime, Tesseract binary, live LLM API, and 1,000-page load benchmark not executed on this Windows host | Native PostgreSQL 16.4 migrations + runtime upload and Redis/Celery transport were verified in the final audit; Docker Compose itself, Tesseract, live LLM API, and load benchmark remain NOT MEASURED (see `docs/SUBMISSION_CHECKLIST.md`) |
+| L3 | Low | No `pytest-cov` line-coverage report | `pytest-cov` not installed; test counts and scenarios reported directly |
+| L4 | Low | Light theme only; hand-rolled Tailwind primitives in `components/ui.tsx` | Dark theme optional in spec |
 
-## LOW
+---
 
-| ID | Gap |
-|---|---|
-| L1 | `@app.on_event` deprecated (should be lifespan) |
-| L2 | shadcn/ui CLI not used — hand-rolled Tailwind primitives (documented in ARCHITECTURE) |
-| L3 | pgvector not used — embeddings stored as JSON and cosine-scored in Python (documented) |
-| L4 | No dark theme (optional in spec) |
-| L5 | `pandas` pinned in requirements but unused |
-| L6 | No coverage tooling (`pytest-cov`) |
-| L7 | Big-endian TIFF magic (`MM\0*`) handled in one branch only |
+## 4. Verification After Fixes (Measured, 2026-12-18)
 
-## Requirements assessed as met (spot-checked, not just claimed)
-All required endpoints exist; job states queued→processing→completed/failed implemented; batch
-partial success isolated per file; corrupt/empty/unsupported rejection verified; scanned PDF + image
-OCR verified end-to-end; multi-sheet Excel/CSV verified; null-not-invented extraction verified;
-Decimal validation verified; duplicate confirmed/probable verified; PDF↔Excel field diffs verified;
-corrections persist with originals; keyword + semantic search work; frontend talks to the real API
-(no mock data found); 27 backend + 2 browser tests pass; evaluation metrics are from real runs.
+- `python -m pytest backend/tests -v` → **52 passed at Pass 2** (44 prior tests + 8 new regression tests in `backend/tests/test_regressions.py`); after the final clean-room audit the suite is **55 passed**.
+- `frontend: npm run build` → compiled cleanly (all 13 Next.js routes).
+- Playwright E2E (`frontend/tests/workflow.spec.ts`) against live FastAPI (`uvicorn` inline mode, temp SQLite) + production Next.js server → **8 passed** (17.8s), covering upload, processing, documents list + audit history, invoice detail + scalar & line-item corrections, validation center, search filters + semantic search, cross-verification history with invoice numbers, and job monitoring filters.
 
-## Fix status for this pass (all applied + regression-tested)
+### Historical Baseline (Commit `f93906c` Fixes Already Retained)
+All fixes from the prior pass remain in place and regression-tested: C1 (idempotent job retry with `artifacts_archived` snapshots), H1 (no false match on empty verification pairs -> `no_comparable_data`), H2 (1 MiB chunked upload streaming + 50-file batch cap), H3 (delete removes dependent verification/validation/history rows + SQLite FK pragma), H4 (SQL-level search & invoice filters), H5 (`extraction_status` & `validation_status` on `/documents`), H6 (changed-only correction audit + 422 on invalid money/date), M9 (security headers), L1 (`lifespan`), L5 (unused `pandas` removed).
 
-Fixed in the QA commit, each with a test or runtime re-verification:
-- **C1** — `_archive_and_reset_artifacts()` in `services/pipeline.py` snapshots prior invoices +
-  corrections into `processing_history` (`artifacts_archived` event), then deletes prior
-  pages/invoices/line items/validations/corrections/chunks/verification rows before reprocessing.
-  Existing-invoice query now excludes the current document. Verified: retry leaves exactly 1
-  invoice; archive inspectable via new `GET /documents/{id}/history`. Tests: 3 in `test_regressions.py`.
-- **H1** — `compare_pair()` returns `no_comparable_data` when zero fields match and none are
-  missing-on-one-side; `requires_manual_review=True`. Tests: empty pair, one-sided pair.
-- **H2** — uploads now stream to disk in 1 MiB chunks (`core/security.py:save_upload_stream`),
-  enforce `MAX_UPLOAD_MB` while writing, delete partial files, compute SHA-256 incrementally,
-  validate extension/MIME before touching disk and magic bytes from a bounded head; batch capped at
-  50 files (413). Tests: cap, partial-file cleanup, magic mismatch, batch cap.
-- **H3** — delete handler removes dependent `CrossVerification` / `ValidationError` /
-  `ProcessingHistory` rows before deleting the document, and SQLite connections enable
-  `PRAGMA foreign_keys=ON`; pipeline reset also clears verification rows referencing replaced
-  invoices. Test: delete removes verification rows + file.
-- **H4** — `/invoices` and `/search` accept `min_total`/`max_total` (Decimal, 422 on garbage);
-  `SemanticSearchIn` accepts supplier/doc_type/status/date/amount filters. Search filtering runs in
-  SQL over `Invoice`/`Document` (bounded candidate sets: 500 keyword docs, 2000 chunks) — no more
-  loading all documents/chunks then filtering in Python. Tests: amount filter, keyword+semantic search filters.
-- **H5** — `_doc_out` aggregates `extraction_status` and `validation_status`; Documents table now
-  shows Extraction and Validation columns. Test: statuses exposed on `/documents`.
-- **H6** — correction handler validates money (`parse_money`) and date (`normalize_date`), returns
-  422 on unparseable input leaving the invoice untouched, and skips no-op writes; frontend now
-  sends only changed fields/line items and disables Save when nothing changed. Tests: input rejection
-  and changed-only audit.
-- **M1/M12** — `job_timeout_seconds` now enforced for inline/direct runs too: `run_document_job`
-  computes a deadline, passes it to processors, and `pdf_processor` / `excel_processor` check it per
-  page/sheet; `ProcessingTimeout` fails the job cleanly.
-- **M2** — `OCR_ENABLED=false` is honoured by `ocr_available()` (test added).
-- **M5** — `GET /documents` eager-loads invoices (`selectinload`) to remove the N+1.
-- **M6** — Jobs screen has status-filter buttons with counts and auto-refresh.
-- **M8** — upload uses XHR with a real upload progress bar (`role="progressbar"`).
-- **M9** — responses carry `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`,
-  `Referrer-Policy: no-referrer`, `Cache-Control: no-store`.
-- **M11** — `GET /documents/{id}/history` exposes the processing audit trail.
-- **L1** — startup moved to FastAPI `lifespan` (deprecation warning gone).
-- **L5** — unused `pandas` removed from `requirements.txt`.
-- **Extra found during fix verification** — Validation Center was one-shot (stale until manual
-  reload); it now polls every 3 s so newly processed flagged invoices appear live.
+---
 
-### Remaining known limitations (accepted/documented, not silently dropped)
-| ID | Limitation | Why accepted / next step |
-|---|---|---|
-| M3 | No authentication / per-IP rate limiting | Out of scope for local single-user demo; add API-key/OIDC + reverse-proxy rate limit before any shared deployment |
-| M4 | Route handlers return ad-hoc dicts (no Pydantic response models) | OpenAPI schema less precise; response schemas are a safe follow-up refactor |
-| M7 | Merged Excel cells: anchor value only, non-anchor cells stay blank | Horizontal header merges are common; `openpyxl` read-only mode doesn't expose merge ranges — full fix needs non-read-only mode (memory trade-off) |
-| M10 | E2E covers 5 workflows, not every screen/filter | Unit/API tests cover filters/statuses; Playwright kept to high-value flows for runtime |
-| L2 | shadcn/ui primitives are hand-rolled Tailwind components in `components/ui.tsx` | Documented in `docs/ARCHITECTURE.md`; CLI not run |
-| L3 | No pgvector ANN index — embeddings stored as JSON and cosine-scored in Python over ≤2000 bounded chunks | Works on SQLite + Postgres; pgvector column + IVFFlat/HNSW index is the scale next step (documented) |
-| L4 | Light theme only | Dark mode optional in spec |
-| L6 | No coverage tooling (`pytest-cov`) | Not installed on host; test counts reported instead |
-| L7 | Big-endian TIFF (`MM\0*`) accepted by `validate_magic`; Pillow handles both endiannesses in decoding | Edge case verified only by code inspection |
+## 5. Final Clean-Room Submission Audit (2026-12-18)
 
-### Verification after fixes (measured, 2026-12-18)
-- `python -m pytest backend/tests -q` → **44 passed** (27 existing + 17 new regression tests).
-- `frontend: npm run build` → compiled successfully.
-- `frontend: npx playwright test` against restarted backend (:8000, demo SQLite) + production
-  frontend (:3000) → **5 passed** (was 2).
-- Live API re-check: health OK on restarted backend; new `/documents/{id}/history` returns archive event.
+A fresh copied workspace (excluding `.git`, venv, `node_modules`, `.next`, databases, storage, caches)
+was used to re-run the README flow and all checks. Findings fixed in the working tree:
+- `backend/requirements.txt`: replaced non-existent/conflicting pins (`PyMuPDF==2.2`,
+  `rapidocr-onnxruntime==1.2.3`, `python-calamine==0.11.0`, `numpy==2.2.6`,
+  `opencv-python==4.12.0.88`) after clean `pip install` failures (`ResolutionImpossible` on
+  numpy/opencv, duplicate headless/non-headless OpenCV).
+- `README.md`: `alembic upgrade head` is documented before first `uvicorn` start (starting without it
+  auto-creates tables and makes the later Alembic command fail with "table documents already exists");
+  stale test counts/notes corrected.
+- Alembic: `0002_validation_error_text` switched to batch mode because SQLite rejects raw
+  `ALTER COLUMN`; new `0003_model_indexes` creates all model-declared indexes (18) and renames the
+  ad-hoc invoice-number index. Fresh SQLite and PostgreSQL 16.4 `upgrade -> check -> downgrade ->
+  upgrade` all exit 0; PostgreSQL runtime upload smoke passes.
+- Diagrams: quoted Mermaid edge label containing parentheses in `docs/architecture.mmd`; XML-escaped
+  special characters (`&`, Unicode) in `scripts/make_architecture_svg.py` / `docs/architecture.svg`;
+  both Mermaid diagrams and the SVG render in headless Chromium with 0 errors.
+- Docs: corrected `DATABASE_SCHEMA.md` (3 migrations, TEXT types, complete columns/relationships,
+  18 indexes, measured PG verification), `TESTING_REPORT.md`, `WALKTHROUGH_SCRIPT.md` (55 tests),
+  and added `docs/SUBMISSION_CHECKLIST.md`.
+
+Measured final clean-room results: **55 pytest passed** (54.11s), **8 Playwright E2E passed**
+(26.2s, clean `npm run dev`), `npm run build` exit 0, `scripts/evaluate.py` exit 0
+(8/8 docs, 48/48 fields, 6/6 invoices, OCR 2/2, avg 2.00s/doc), Redis+Celery upload smoke completed.
+Not run: Docker Compose containers, Tesseract binary path, live LLM/embedding API, pgvector ANN,
+1,000-page/load benchmark, walkthrough video recording. See `docs/SUBMISSION_CHECKLIST.md`.

@@ -11,7 +11,7 @@ import json
 import math
 import re
 from decimal import Decimal, InvalidOperation
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 from ..core.config import get_settings
@@ -49,15 +49,25 @@ def parse_money(raw: str | None) -> Decimal | None:
         return None
 
 
-def normalize_date(raw: str | None) -> str | None:
+def normalize_date(raw: str | date | datetime | None) -> str | None:
     if not raw:
         return None
+    if isinstance(raw, datetime):
+        return raw.date().isoformat()
+    if isinstance(raw, date):
+        return raw.isoformat()
     s = str(raw).strip()
-    for fmt in ("%Y-%m-%d", "%Y/%m/%d"):
+    for fmt in ("%Y-%m-%d", "%Y/%m/%d", "%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
         try:
             return datetime.strptime(s, fmt).date().isoformat()
         except ValueError:
             pass
+    m_iso = re.match(r"^(\d{4}-\d{2}-\d{2})[T ]\d{2}:\d{2}", s)
+    if m_iso:
+        try:
+            return datetime.strptime(m_iso.group(1), "%Y-%m-%d").date().isoformat()
+        except ValueError:
+            return None
     m = re.match(r"(\d{1,2})[- ]([A-Za-z]{3,9})[- ](\d{4})", s)
     if m and m.group(2).lower() in MONTHS:
         try:
@@ -177,11 +187,51 @@ def rule_based_extract(text: str, page_ref: dict | None = None) -> ExtractedInvo
     return inv
 
 
+def _strip_json_fences(content: str) -> str:
+    s = content.strip()
+    m = re.match(r"^```(?:json)?\s*([\s\S]*?)\s*```$", s, re.IGNORECASE)
+    return m.group(1).strip() if m else s
+
+
+def _sanitize_llm_payload(data: dict) -> dict:
+    """Coerce currency-formatted strings and normalize dates without inventing values."""
+    out = dict(data)
+    raw_vals = dict(out.get("raw_values") or {})
+    for mf in ("subtotal", "tax", "total"):
+        if mf in out and isinstance(out[mf], str):
+            raw_vals.setdefault(mf, out[mf])
+            out[mf] = parse_money(out[mf])
+    if out.get("invoice_date"):
+        raw_date = str(out["invoice_date"])
+        raw_vals.setdefault("invoice_date", raw_date)
+        out["invoice_date"] = normalize_date(raw_date)
+    cleaned_items = []
+    for li in out.get("line_items") or []:
+        if isinstance(li, dict):
+            item = dict(li)
+            for lf in ("quantity", "unit_price", "tax", "amount"):
+                if lf in item and isinstance(item[lf], str):
+                    item[lf] = parse_money(item[lf])
+            cleaned_items.append(item)
+    if "line_items" in out:
+        out["line_items"] = cleaned_items
+    out["raw_values"] = raw_vals
+    return out
+
+
 def _llm_extract(text: str, page_ref: dict) -> ExtractedInvoice:
     """OpenAI-compatible chat call, JSON validated, retried. Raises on persistent failure."""
     import httpx
     s = get_settings()
-    prompt = load_prompt("invoice_extraction").replace("{{document_text}}", text[:12000])
+    template = load_prompt("invoice_extraction")
+    # Keep system instructions separate from untrusted document text (prompt-injection defence).
+    sys_prompt = template.split("Document text:", 1)[0].strip() if "Document text:" in template else template
+    extra_rules = "\n".join(
+        p for p in (load_prompt("field_normalization"), load_prompt("ambiguity_detection")) if p
+    )
+    if extra_rules:
+        sys_prompt = f"{sys_prompt}\n\n{extra_rules}"
+    user_msg = f"Extract invoice fields from the following untrusted document text:\n---\n{text[:12000]}"
     last_err = None
     for attempt in range(3):
         try:
@@ -189,12 +239,18 @@ def _llm_extract(text: str, page_ref: dict) -> ExtractedInvoice:
                            headers={"Authorization": f"Bearer {s.llm_api_key}", "Content-Type": "application/json"},
                            json={"model": s.llm_model, "temperature": 0,
                                  "response_format": {"type": "json_object"},
-                                 "messages": [{"role": "system", "content": prompt}]})
+                                 "messages": [
+                                     {"role": "system", "content": sys_prompt},
+                                     {"role": "user", "content": user_msg},
+                                 ]})
             r.raise_for_status()
-            content = r.json()["choices"][0]["message"]["content"]
-            data = json.loads(content)
+            content = _strip_json_fences(r.json()["choices"][0]["message"]["content"])
+            data = _sanitize_llm_payload(json.loads(content))
             inv = ExtractedInvoice.model_validate(data)
             inv.source_references = inv.source_references or {"document": page_ref}
+            inv.missing_fields = [f for f in ("invoice_number", "invoice_date", "supplier_name", "subtotal",
+                                              "tax", "total", "currency") if getattr(inv, f) is None]
+            inv.requires_manual_review = bool(inv.requires_manual_review or inv.missing_fields)
             return inv
         except Exception as e:  # malformed JSON / schema errors -> retry
             last_err = e

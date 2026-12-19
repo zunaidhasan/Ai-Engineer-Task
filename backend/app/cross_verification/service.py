@@ -40,10 +40,12 @@ def compare_pair(a: ExtractedInvoice, b: ExtractedInvoice, tolerance: Decimal) -
         else:
             entry["status"] = "match" if str(va).strip().lower() == str(vb).strip().lower() else "mismatch"
         comps.append(entry)
-    # line items summary
+    # line items summary: only comparable when BOTH sides carry line items.
+    # Registers (Excel/CSV) usually have no item columns, so an empty side must not
+    # downgrade an otherwise exact match to "partial".
     la = [(li.description, li.amount) for li in a.line_items]
     lb = [(li.description, li.amount) for li in b.line_items]
-    if la or lb:
+    if la and lb:
         comps.append({"field": "line_items", "value_a": [[d, _str(v)] for d, v in la],
                       "value_b": [[d, _str(v)] for d, v in lb], "difference": None,
                       "status": "match" if la == lb else "mismatch"})

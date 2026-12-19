@@ -21,8 +21,8 @@
   - currency: 6/6
 - Invoice-level exact-match accuracy: 6/6 (100.0%)
 - OCR success (invoice number recovered): 2/2 scanned/image docs
-- Average end-to-end upload+process time: 2.33s per document
-- Average time by kind: {"digital_pdf": 3.167, "scanned_pdf": 8.046, "image": 4.601, "multipage_pdf": 1.15, "digital_pdf_missing_fields": 0.528, "duplicate_pdf": 0.518, "excel_register": 0.605, "csv_register": 0.032}
+- Average end-to-end upload+process time: 2.00s per document
+- Average time by kind: {"digital_pdf": 1.935, "scanned_pdf": 7.493, "image": 4.151, "multipage_pdf": 0.854, "digital_pdf_missing_fields": 0.519, "duplicate_pdf": 0.428, "excel_register": 0.557, "csv_register": 0.033}
 - Register rows recovered from spreadsheets: 3/3
 - Validation checks passed: 2/2
 - Duplicate detection: TP=1 FP=2 FN=0 precision=0.3333333333333333 recall=1.0 (small-n; treat as indicative)

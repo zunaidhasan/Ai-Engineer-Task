@@ -39,7 +39,7 @@ class Document(Base):
     mime_type = Column(String(128))
     file_size = Column(Integer)
     sha256 = Column(String(64), index=True)
-    status = Column(Enum(DocStatus), default=DocStatus.queued, index=True)
+    status = Column(Enum(DocStatus, native_enum=False, length=32), default=DocStatus.queued, index=True)
     page_count = Column(Integer, default=0)
     sheet_count = Column(Integer, default=0)
     extracted_text = Column(Text)
@@ -78,8 +78,8 @@ class ProcessingJob(Base):
     __tablename__ = "processing_jobs"
     id = Column(String(36), primary_key=True, default=_uuid)
     document_id = Column(String(36), ForeignKey("documents.id"), nullable=True, index=True)
-    job_type = Column(Enum(JobType), default=JobType.document_processing)
-    status = Column(Enum(JobStatus), default=JobStatus.queued, index=True)
+    job_type = Column(Enum(JobType, native_enum=False, length=32), default=JobType.document_processing)
+    status = Column(Enum(JobStatus, native_enum=False, length=16), default=JobStatus.queued, index=True)
     attempt = Column(Integer, default=1)
     error_message = Column(Text)
     duration_seconds = Column(Float)
@@ -119,7 +119,8 @@ class Invoice(Base):
     document = relationship("Document", back_populates="invoices")
     line_items = relationship("InvoiceLineItem", back_populates="invoice", cascade="all, delete-orphan")
     validation_errors = relationship("ValidationError", back_populates="invoice", cascade="all, delete-orphan")
-    corrections = relationship("ManualCorrection", back_populates="invoice", cascade="all, delete-orphan")
+    corrections = relationship("ManualCorrection", back_populates="invoice", cascade="all, delete-orphan",
+                               order_by="ManualCorrection.created_at.desc()")
 
 
 class InvoiceLineItem(Base):
@@ -144,7 +145,7 @@ class ValidationError(Base):
     field = Column(String(128))
     severity = Column(String(16), default="error")   # error | warning
     message = Column(Text)
-    expected = Column(String(256)); actual = Column(String(256))
+    expected = Column(Text); actual = Column(Text)
     created_at = Column(DateTime(timezone=True), default=_now)
     invoice = relationship("Invoice", back_populates="validation_errors")
 

@@ -1,7 +1,9 @@
 """Excel processor: every worksheet, header detection, merged/blank handling, sheet+row refs.
 XLSX via openpyxl, XLS via python-calamine."""
+import datetime
 import re
 import time
+from decimal import Decimal
 from pathlib import Path
 from ..schemas.schemas import UnifiedDocument, UnifiedPage
 
@@ -9,6 +11,16 @@ from ..schemas.schemas import UnifiedDocument, UnifiedPage
 def _clean(v):
     if v is None:
         return None
+    if isinstance(v, datetime.datetime):
+        if (v.hour, v.minute, v.second, v.microsecond) == (0, 0, 0, 0):
+            return v.date().isoformat()
+        return v.isoformat()
+    if isinstance(v, (datetime.date, datetime.time)):
+        return v.isoformat()
+    if isinstance(v, Decimal):
+        return str(v)
+    if isinstance(v, (bytes, bytearray)):
+        return v.decode("utf-8", errors="replace").strip() or None
     if isinstance(v, str):
         s = v.strip()
         return s if s else None
@@ -35,7 +47,8 @@ class ExcelProcessor:
                 from python_calamine import CalamineWorkbook
                 wb = CalamineWorkbook.from_path(str(path))
                 for name in wb.sheet_names:
-                    sheets[name] = wb.get_sheet_by_name(name).to_python()
+                    raw_rows = wb.get_sheet_by_name(name).to_python()
+                    sheets[name] = [[_clean(v) for v in row] for row in raw_rows]
             else:
                 import openpyxl
                 wb = openpyxl.load_workbook(path, data_only=True, read_only=True)

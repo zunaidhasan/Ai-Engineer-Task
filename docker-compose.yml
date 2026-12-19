@@ -28,9 +28,17 @@ services:
       WORKER_MODE: celery
       STORAGE_DIR: /data/storage
       CORS_ORIGINS: http://localhost:3000
+      OCR_ENABLED: ${OCR_ENABLED:-true}
+      OCR_LANG: ${OCR_LANG:-eng}
       LLM_PROVIDER: ${LLM_PROVIDER:-rule_based}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
       LLM_API_KEY: ${LLM_API_KEY:-}
       EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-384}
+      MONEY_TOLERANCE: ${MONEY_TOLERANCE:-0.01}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
     volumes:
       - docstorage:/data/storage
     ports:
@@ -49,11 +57,26 @@ services:
       REDIS_URL: redis://redis:6379/0
       WORKER_MODE: celery
       STORAGE_DIR: /data/storage
+      OCR_ENABLED: ${OCR_ENABLED:-true}
+      OCR_LANG: ${OCR_LANG:-eng}
+      LLM_PROVIDER: ${LLM_PROVIDER:-rule_based}
+      LLM_BASE_URL: ${LLM_BASE_URL:-https://api.openai.com/v1}
+      LLM_MODEL: ${LLM_MODEL:-gpt-4o-mini}
+      LLM_API_KEY: ${LLM_API_KEY:-}
+      EMBEDDING_PROVIDER: ${EMBEDDING_PROVIDER:-hashing}
+      EMBEDDING_MODEL: ${EMBEDDING_MODEL:-text-embedding-3-small}
+      EMBEDDING_DIM: ${EMBEDDING_DIM:-384}
+      MONEY_TOLERANCE: ${MONEY_TOLERANCE:-0.01}
+      JOB_TIMEOUT_SECONDS: ${JOB_TIMEOUT_SECONDS:-1800}
     volumes:
       - docstorage:/data/storage
     depends_on:
-      - backend
-      - redis
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
+      redis:
+        condition: service_started
     command: celery -A app.workers.tasks.celery_app worker --loglevel=info --concurrency=2
 
   frontend:

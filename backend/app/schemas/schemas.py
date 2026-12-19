@@ -4,6 +4,7 @@ from pydantic import BaseModel, Field
 
 
 class LineItemIn(BaseModel):
+    id: Optional[str] = None
     description: str = ""
     quantity: Optional[Decimal] = None
     unit_price: Optional[Decimal] = None
