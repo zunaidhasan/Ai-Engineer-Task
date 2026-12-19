@@ -65,6 +65,18 @@ docker compose up --build
 # frontend :3000 · backend :8000/docs · Postgres :5432 · Redis :6379 · Celery worker included
 ```
 
+## Deployment
+The frontend runs on Vercel and the FastAPI backend as a container (Render/Railway/Fly.io/VPS
+or Docker Compose). Vercel cannot host this backend: the Python bundle is over the 500 MB
+function limit, and the app needs persistent storage plus a long-lived worker.
+
+- **Vercel:** set the project **Root Directory** to `frontend`, then set
+  `NEXT_PUBLIC_API_URL=https://your-backend.example.com` and redeploy.
+- **Backend:** build `backend/Dockerfile` and mount a persistent volume for `STORAGE_DIR`;
+  set `DATABASE_URL`, `CORS_ORIGINS`, and provider variables.
+
+See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the full walkthrough and post-deploy checks.
+
 ## Configuration (`.env`, see `.env.example`)
 `DATABASE_URL`, `REDIS_URL`, `WORKER_MODE=inline|celery`, `STORAGE_DIR`, `MAX_UPLOAD_MB`,
 `OCR_ENABLED`, `OCR_LANG`, `LLM_PROVIDER=rule_based|openai_compatible` (+`LLM_BASE_URL/MODEL/API_KEY`),
@@ -115,4 +127,4 @@ corrections fully audit-trailed. Rate limiting/auth are deployment concerns (not
 `docs/IMPLEMENTATION_PLAN.md` · `docs/ARCHITECTURE.md` · `docs/DATABASE_SCHEMA.md` ·
 `docs/API_DOCUMENTATION.md` · `docs/TESTING_REPORT.md` · `docs/EVALUATION_REPORT.md` ·
 `docs/FINAL_GAP_ANALYSIS.md` · `docs/AI_DISCLOSURE.md` · [`docs/WALKTHROUGH_SCRIPT.md`](docs/WALKTHROUGH_SCRIPT.md) + [`docs/walkthrough.mp4`](docs/walkthrough.mp4) (recorded walkthrough, 6:17) ·
-`docs/SUBMISSION_CHECKLIST.md` · `docs/architecture.mmd` (+`.svg`)
+`docs/SUBMISSION_CHECKLIST.md` · [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) · `docs/architecture.mmd` (+`.svg`)
