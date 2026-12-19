@@ -31,7 +31,8 @@ Deploy the frontend to Vercel and run the backend as a normal container instead.
 
 In the Vercel project:
 
-1. **Settings -> General -> Root Directory** -> set `frontend`.
+1. **Settings -> Build and Deployment -> Root Directory** -> click **Edit**, enter `frontend`,
+   then click **Save**.
 2. Framework preset: **Next.js** (auto-detected from `frontend/package.json`).
 3. Build command: `npm run build`; output directory: `.next` (defaults).
 4. **Settings -> Environment Variables** -> add:
@@ -42,8 +43,29 @@ In the Vercel project:
 
    Use the backend's public origin with no trailing slash. This value is inlined at build
    time, so redeploy after changing it.
-5. Deploy. The Vercel build no longer sees `backend/requirements.txt` and does not try to
-   create a Python function.
+5. Open **Deployments**, choose **Redeploy** on the latest deployment (or push a new commit).
+
+The Vercel build then starts inside `frontend/` and no longer sees `backend/requirements.txt`.
+
+> **Important:** Root Directory is a Vercel **project setting**, not a repository file. Adding
+> `vercel.json` or changing source files cannot change it. If the build log still contains
+> `Installing required dependencies from backend/requirements.txt`, the setting was not saved,
+> or a different Vercel project is being deployed. Check the project name and save the setting
+> before redeploying.
+
+### CLI alternative
+
+If you prefer not to use the dashboard, deploy from the frontend directory so Vercel uses it as
+the project root:
+
+```bash
+cd frontend
+npx vercel link      # create/link the frontend project
+npx vercel --prod    # deploy only this directory
+```
+
+Set `NEXT_PUBLIC_API_URL` in the linked project's environment variables before the production
+deployment.
 
 The frontend needs no other Vercel-specific configuration; `frontend/next.config.js` is
 unchanged.

@@ -70,8 +70,9 @@ The frontend runs on Vercel and the FastAPI backend as a container (Render/Railw
 or Docker Compose). Vercel cannot host this backend: the Python bundle is over the 500 MB
 function limit, and the app needs persistent storage plus a long-lived worker.
 
-- **Vercel:** set the project **Root Directory** to `frontend`, then set
-  `NEXT_PUBLIC_API_URL=https://your-backend.example.com` and redeploy.
+- **Vercel:** set the project **Root Directory** (Settings -> Build and Deployment -> Root
+  Directory) to `frontend`, save, then set `NEXT_PUBLIC_API_URL=https://your-backend.example.com`
+  and redeploy.
 - **Backend:** build `backend/Dockerfile` and mount a persistent volume for `STORAGE_DIR`;
   set `DATABASE_URL`, `CORS_ORIGINS`, and provider variables.
 
