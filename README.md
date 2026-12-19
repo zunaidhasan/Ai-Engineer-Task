@@ -65,10 +65,12 @@ docker compose up --build
 # frontend :3000 · backend :8000/docs · Postgres :5432 · Redis :6379 · Celery worker included
 ```
 
-## Deployment
-The frontend runs on Vercel and the FastAPI backend as a container (Render/Railway/Fly.io/VPS
-or Docker Compose). Vercel cannot host this backend: the Python bundle is over the 500 MB
-function limit, and the app needs persistent storage plus a long-lived worker.
+## Deployment (optional — not a graded deliverable)
+No live deployment is included with this submission; the app is run locally as described above.
+If you do deploy it, the frontend can go on Vercel and the FastAPI backend should run as a
+container (Render/Railway/Fly.io/VPS or Docker Compose). Vercel cannot host this backend: the
+Python bundle is over the 500 MB function limit, and the app needs persistent storage plus a
+long-lived worker.
 
 - **Vercel:** set the project **Root Directory** (Settings -> Build and Deployment -> Root
   Directory) to `frontend`, save, then set `NEXT_PUBLIC_API_URL=https://your-backend.example.com`
